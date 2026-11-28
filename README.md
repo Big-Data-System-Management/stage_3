@@ -207,6 +207,25 @@ docker compose up -d
 
 This starts MongoDB 8.3.11 and ActiveMQ 6.2.0. Stop them with `docker compose down`. Data is kept in Docker volumes between runs; `docker compose down -v` deletes it. The ActiveMQ web console is at `http://localhost:8161` (user `admin`, password `admin`).
 
+### MongoDB as a replica set
+
+The central index design runs MongoDB as a replica set of three members. For development on one machine, the `replica-set` profile starts the three members in one container, on ports 27017, 27018 and 27019. It uses the same port 27017 as the single MongoDB, so stop that one first:
+
+```bash
+docker compose stop mongodb
+docker compose --profile replica-set up -d mongodb-replica-set activemq
+```
+
+Then point the services to the replica set:
+
+```bash
+export MONGO_URI="mongodb://localhost:27017,localhost:27018,localhost:27019/?replicaSet=rs0"
+```
+
+Add `&readPreference=secondaryPreferred` to the URI of the search service to read from the secondaries. Writes need no extra setting: a replica set acknowledges a write only when a majority of its members have it (the default write concern is `majority`). Data is kept in the `mongo-rs-data` volume.
+
+The members announce themselves as `localhost`, so this replica set only serves clients on the same machine. On the cluster, each member runs on its own machine and announces its address.
+
 ### MongoDB and ActiveMQ installed manually
 
 - MongoDB Community Server from [mongodb.com](https://www.mongodb.com/try/download/community)
