@@ -1,5 +1,7 @@
 package bdsm.common.events;
 
+import bdsm.common.json.Json;
+import bdsm.common.model.BookMetadata;
 import jakarta.jms.Connection;
 import jakarta.jms.Message;
 import jakarta.jms.Session;
@@ -11,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -137,6 +141,34 @@ class EventBusTest {
             assertTrue(done.await(10, TimeUnit.SECONDS));
         }
         assertTrue(late.get() >= events / 4, "the late replica processed " + late.get() + " of " + events);
+    }
+
+    @Test
+    void everySearchNodeReceivesEveryProcessedBookWithItsTerms() throws Exception {
+        BookProcessed book = new BookProcessed(11, "pc2",
+                new BookMetadata(11, "Alice", "Lewis Carroll", "en", 1865), List.of("alice", "rabbit"));
+        CountDownLatch received = new CountDownLatch(2);
+        Map<String, BookProcessed> byNode = new ConcurrentHashMap<>();
+        for (String node : List.of("pc1", "pc3")) {
+            bus.subscribe(BookProcessed.class, "search-" + node, 1, (event, publisher) -> {
+                byNode.put(node, event);
+                received.countDown();
+            });
+        }
+
+        bus.publish(book);
+
+        assertTrue(received.await(5, TimeUnit.SECONDS));
+        assertEquals(Map.of("pc1", book, "pc3", book), byNode);
+    }
+
+    @Test
+    void aProcessedBookIsSentAsSnakeCaseJson() {
+        BookProcessed book = new BookProcessed(11, "pc2",
+                new BookMetadata(11, "Alice", "Lewis Carroll", "en", null), List.of("alice"));
+
+        assertEquals("{\"book_id\":11,\"node\":\"pc2\",\"metadata\":{\"book_id\":11,\"title\":\"Alice\","
+                + "\"author\":\"Lewis Carroll\",\"language\":\"en\"},\"terms\":[\"alice\"]}", Json.GSON.toJson(book));
     }
 
     private static String receiveFromDeadLetterQueue() throws Exception {
