@@ -1,18 +1,19 @@
 package bdsm.indexing.events;
 
 import bdsm.common.model.BookMetadata;
-import bdsm.indexing.index.Datamart;
-import bdsm.indexing.index.IndexStats;
+import bdsm.indexing.application.IndexWriter;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
-class InMemoryDatamart implements Datamart {
+class InMemoryDatamart implements IndexWriter {
 
     final Map<Integer, BookMetadata> published = new TreeMap<>();
-    final Map<Integer, String> paths = new TreeMap<>();
+    final Map<Integer, String> locations = new TreeMap<>();
+    final Map<Integer, Set<String>> terms = new TreeMap<>();
     final List<Integer> indexCalls = new ArrayList<>();
 
     @Override
@@ -21,10 +22,11 @@ class InMemoryDatamart implements Datamart {
     }
 
     @Override
-    public void index(BookMetadata metadata, String path, String body) {
+    public void index(BookMetadata metadata, String location, Set<String> bookTerms) {
         indexCalls.add(metadata.bookId());
         published.put(metadata.bookId(), metadata);
-        paths.put(metadata.bookId(), path);
+        locations.put(metadata.bookId(), location);
+        terms.put(metadata.bookId(), bookTerms);
     }
 
     @Override
@@ -33,13 +35,10 @@ class InMemoryDatamart implements Datamart {
         loader.load(staging);
         published.clear();
         published.putAll(staging.published);
-        paths.clear();
-        paths.putAll(staging.paths);
+        locations.clear();
+        locations.putAll(staging.locations);
+        terms.clear();
+        terms.putAll(staging.terms);
         indexCalls.addAll(staging.indexCalls);
-    }
-
-    @Override
-    public IndexStats stats() {
-        return new IndexStats(published.size(), null, 0);
     }
 }

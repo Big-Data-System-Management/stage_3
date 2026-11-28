@@ -1,7 +1,9 @@
 package bdsm.indexing.index;
 
 import bdsm.common.model.BookMetadata;
-import bdsm.common.text.Tokenizer;
+import bdsm.indexing.application.IndexStats;
+import bdsm.indexing.application.IndexStatus;
+import bdsm.indexing.application.IndexWriter;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoCollection;
@@ -17,14 +19,13 @@ import com.mongodb.client.model.Updates;
 import org.bson.Document;
 
 import java.util.Date;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
 
-public class MongoDatamart implements Datamart, AutoCloseable {
+public class MongoDatamart implements IndexWriter, IndexStatus, AutoCloseable {
 
     public static final String INDEX_COLLECTION = "inverted_index";
     public static final String BOOKS_COLLECTION = "books";
@@ -35,18 +36,16 @@ public class MongoDatamart implements Datamart, AutoCloseable {
 
     private final MongoClient client;
     private final MongoDatabase database;
-    private final Tokenizer tokenizer;
     private final MongoCollection<Document> index;
     private final MongoCollection<Document> books;
 
-    public MongoDatamart(String connectionUri, String databaseName, Tokenizer tokenizer) {
-        this(MongoClients.create(connectionUri), databaseName, tokenizer, "");
+    public MongoDatamart(String connectionUri, String databaseName) {
+        this(MongoClients.create(connectionUri), databaseName, "");
     }
 
-    private MongoDatamart(MongoClient client, String databaseName, Tokenizer tokenizer, String suffix) {
+    private MongoDatamart(MongoClient client, String databaseName, String suffix) {
         this.client = client;
         this.database = client.getDatabase(databaseName);
-        this.tokenizer = tokenizer;
         this.index = database.getCollection(INDEX_COLLECTION + suffix);
         this.books = database.getCollection(BOOKS_COLLECTION + suffix);
         createIndexes();
@@ -58,16 +57,16 @@ public class MongoDatamart implements Datamart, AutoCloseable {
     }
 
     @Override
-    public void index(BookMetadata metadata, String path, String body) {
+    public void index(BookMetadata metadata, String location, Set<String> terms) {
         int bookId = metadata.bookId();
         books.updateOne(eq("_id", bookId), Updates.combine(
                 Updates.set("title", metadata.title()),
                 Updates.set("author", metadata.author()),
                 Updates.set("language", metadata.language()),
                 Updates.set("year", metadata.year()),
-                Updates.set("path", path),
+                Updates.set("path", location),
                 Updates.setOnInsert("status", INDEXING)), new UpdateOptions().upsert(true));
-        addPostings(bookId, body);
+        addPostings(bookId, terms);
         books.updateOne(eq("_id", bookId), Updates.combine(
                 Updates.set("status", PUBLISHED),
                 Updates.set("indexed_at", new Date())));
@@ -75,7 +74,7 @@ public class MongoDatamart implements Datamart, AutoCloseable {
 
     @Override
     public void rebuild(Loader loader) throws Exception {
-        MongoDatamart staging = new MongoDatamart(client, database.getName(), tokenizer, STAGING_SUFFIX);
+        MongoDatamart staging = new MongoDatamart(client, database.getName(), STAGING_SUFFIX);
         staging.index.drop();
         staging.books.drop();
         staging.createIndexes();
@@ -98,8 +97,7 @@ public class MongoDatamart implements Datamart, AutoCloseable {
         client.close();
     }
 
-    private void addPostings(int bookId, String body) {
-        Set<String> terms = new HashSet<>(tokenizer.tokenize(body));
+    private void addPostings(int bookId, Set<String> terms) {
         if (terms.isEmpty()) return;
         List<UpdateOneModel<Document>> updates = terms.stream()
                 .map(term -> new UpdateOneModel<Document>(
