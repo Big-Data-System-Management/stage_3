@@ -9,7 +9,7 @@ import psutil
 
 BYTES_PER_MB = 1024 ** 2
 SUPPORT_PROCESSES = {"mongod": "mongod", "mongod.exe": "mongod"}
-CONTAINERS = {"stage2-mongodb": "mongod", "stage2-activemq": "activemq"}
+CONTAINERS = {"stage3-mongodb": "mongod", "stage3-activemq": "activemq"}
 UNITS = {"B": 1, "KIB": 1024, "MIB": 1024 ** 2, "GIB": 1024 ** 3, "KB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3}
 
 

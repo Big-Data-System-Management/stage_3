@@ -1,7 +1,7 @@
 services:
   mongodb:
     image: mongo:8.3.11
-    container_name: stage2-mongodb
+    container_name: stage3-mongodb
     ports:
       - "27017:27017"
     volumes:
@@ -9,7 +9,7 @@ services:
 
   activemq:
     image: apache/activemq-classic:6.2.0
-    container_name: stage2-activemq
+    container_name: stage3-activemq
     ports:
       - "61616:61616"
       - "8161:8161"

@@ -20,7 +20,7 @@ CANDIDATES_CSV = CACHE_DIR / "candidates.csv"
 
 BASE_URL = os.environ.get("GUTENBERG_BASE_URL", "https://gutenberg.pglaf.org").rstrip("/")
 DELAY_SECONDS = float(os.environ.get("GUTENBERG_DELAY_S", "2"))
-USER_AGENT = "stage2-benchmark/1.0 (ULPGC Big Data course project)"
+USER_AGENT = "stage3-benchmark/1.0 (ULPGC Big Data course project)"
 
 SEED = 20261030
 MAX_BOOK_ID = 76000
