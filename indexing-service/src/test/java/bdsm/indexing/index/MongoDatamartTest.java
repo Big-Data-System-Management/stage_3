@@ -1,7 +1,7 @@
 package bdsm.indexing.index;
 
 import bdsm.common.model.BookMetadata;
-import bdsm.common.text.Tokenizer;
+import bdsm.indexing.application.IndexStats;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static com.mongodb.client.model.Filters.eq;
@@ -41,7 +42,7 @@ class MongoDatamartTest {
             assumeTrue(false, "MongoDB is not running on localhost:27017");
         }
         database = client.getDatabase(databaseName);
-        datamart = new MongoDatamart(URI, databaseName, new Tokenizer());
+        datamart = new MongoDatamart(URI, databaseName);
     }
 
     @AfterEach
@@ -54,7 +55,7 @@ class MongoDatamartTest {
 
     @Test
     void publishesMetadataAndPostings() {
-        datamart.index(new BookMetadata(11, "Alice", "Lewis Carroll", "en", 1865), "20261028/10", "Rabbit hole, rabbit!");
+        datamart.index(new BookMetadata(11, "Alice", "Lewis Carroll", "en", 1865), "20261028/10", Set.of("rabbit", "hole"));
 
         Document book = database.getCollection("books").find(eq("_id", 11)).first();
         assertEquals("published", book.getString("status"));
@@ -69,9 +70,9 @@ class MongoDatamartTest {
     @Test
     void reindexingABookDoesNotDuplicateAnything() {
         BookMetadata metadata = new BookMetadata(11, "Alice", "Lewis Carroll", "en", null);
-        datamart.index(metadata, "20261028/10", "rabbit");
-        datamart.index(metadata, "20261028/10", "rabbit");
-        datamart.index(new BookMetadata(12, "Snark", "Lewis Carroll", "en", null), "20261028/10", "rabbit");
+        datamart.index(metadata, "20261028/10", Set.of("rabbit"));
+        datamart.index(metadata, "20261028/10", Set.of("rabbit"));
+        datamart.index(new BookMetadata(12, "Snark", "Lewis Carroll", "en", null), "20261028/10", Set.of("rabbit"));
 
         assertEquals(List.of(11, 12), postings("rabbit"));
         assertEquals(2, database.getCollection("books").countDocuments());
@@ -81,12 +82,12 @@ class MongoDatamartTest {
 
     @Test
     void rebuildReplacesTheWholeIndexAtOnce() throws Exception {
-        datamart.index(new BookMetadata(1, "Old", "A", "en", null), "p", "obsolete");
+        datamart.index(new BookMetadata(1, "Old", "A", "en", null), "p", Set.of("obsolete"));
 
         datamart.rebuild(staging -> {
             assertFalse(staging.isPublished(1));
             assertTrue(datamart.isPublished(1));
-            staging.index(new BookMetadata(2, "New", "B", "en", null), "p", "fresh");
+            staging.index(new BookMetadata(2, "New", "B", "en", null), "p", Set.of("fresh"));
         });
 
         assertFalse(datamart.isPublished(1));
@@ -101,7 +102,7 @@ class MongoDatamartTest {
         assertEquals(0, datamart.stats().booksIndexed());
         assertNull(datamart.stats().lastUpdate());
 
-        datamart.index(new BookMetadata(5, "Robinson Crusoe", "Daniel Defoe", "en", 1719), "p", "island");
+        datamart.index(new BookMetadata(5, "Robinson Crusoe", "Daniel Defoe", "en", 1719), "p", Set.of("island"));
 
         IndexStats stats = datamart.stats();
         assertEquals(1, stats.booksIndexed());

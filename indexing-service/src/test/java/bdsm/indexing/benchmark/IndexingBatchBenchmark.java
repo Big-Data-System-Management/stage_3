@@ -4,6 +4,10 @@ import bdsm.common.datalake.TimeHierarchyDatalake;
 import bdsm.common.events.BookDownloaded;
 import bdsm.common.model.Book;
 import bdsm.common.text.Tokenizer;
+import bdsm.indexing.application.BookStore;
+import bdsm.indexing.application.IndexBook;
+import bdsm.indexing.application.RebuildIndex;
+import bdsm.indexing.datalake.LocalBookStore;
 import bdsm.indexing.events.IndexingHandlers;
 import bdsm.indexing.index.MongoDatamart;
 import bdsm.indexing.metadata.MetadataExtractor;
@@ -98,15 +102,18 @@ public class IndexingBatchBenchmark {
         baseBooks = books.countDocuments();
         if (baseBooks != indexSize) throw new IllegalStateException(databaseName + " has " + baseBooks + " books");
         if (books.countDocuments(in("_id", batchIds)) != 0) throw new IllegalStateException("The batch is inside the base index");
-        datamart = new MongoDatamart(BenchmarkDatabases.uri(), databaseName, tokenizer);
-        handlers = new IndexingHandlers(new TimeHierarchyDatalake(BenchmarkBooks.cacheDirectory()), datamart);
+        datamart = new MongoDatamart(BenchmarkDatabases.uri(), databaseName);
+        BookStore store = new LocalBookStore(new TimeHierarchyDatalake(BenchmarkBooks.cacheDirectory()));
+        IndexBook indexBook = new IndexBook(store, tokenizer);
+        handlers = new IndexingHandlers(indexBook, new RebuildIndex(store, indexBook), publisher -> datamart);
         pool = Executors.newFixedThreadPool(threads);
     }
 
     @Benchmark
     @OperationsPerInvocation(BenchmarkBooks.BATCH_SIZE)
     public void updateDatamart() throws Exception {
-        runBatch(book -> datamart.index(MetadataExtractor.extract(book), BenchmarkBooks.SPLIT_FOLDER, book.body()));
+        runBatch(book -> datamart.index(MetadataExtractor.extract(book), BenchmarkBooks.SPLIT_FOLDER,
+                new HashSet<>(tokenizer.tokenize(book.body()))));
     }
 
     @Benchmark

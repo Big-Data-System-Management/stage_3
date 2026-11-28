@@ -13,6 +13,7 @@ import org.bson.Document;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -23,6 +24,7 @@ public final class BenchmarkDatabases {
 
     private static final String PREFIX = "bench_";
     private static final int BUILD_THREADS = 8;
+    private static final Tokenizer TOKENIZER = new Tokenizer();
 
     private BenchmarkDatabases() {
     }
@@ -60,7 +62,7 @@ public final class BenchmarkDatabases {
                 return;
             }
             client.getDatabase(working).drop();
-            try (MongoDatamart datamart = new MongoDatamart(uri(), working, new Tokenizer())) {
+            try (MongoDatamart datamart = new MongoDatamart(uri(), working)) {
                 int done = 0;
                 for (int size : sizes) {
                     long start = System.nanoTime();
@@ -93,7 +95,7 @@ public final class BenchmarkDatabases {
     private static void indexBook(MongoDatamart datamart, int id) {
         try {
             Book book = BenchmarkBooks.read(id);
-            datamart.index(MetadataExtractor.extract(book), BenchmarkBooks.SPLIT_FOLDER, book.body());
+            datamart.index(MetadataExtractor.extract(book), BenchmarkBooks.SPLIT_FOLDER, new HashSet<>(TOKENIZER.tokenize(book.body())));
         } catch (IOException e) {
             throw new IllegalStateException("Book " + id + " could not be read", e);
         }
@@ -107,7 +109,7 @@ public final class BenchmarkDatabases {
                     .aggregate(List.of(new Document("$out", new Document("db", target).append("coll", collection))))
                     .toCollection();
         }
-        new MongoDatamart(uri(), target, new Tokenizer()).close();
+        new MongoDatamart(uri(), target).close();
     }
 
     private static void version() {

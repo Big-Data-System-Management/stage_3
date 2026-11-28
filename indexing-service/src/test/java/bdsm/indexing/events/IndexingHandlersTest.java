@@ -6,6 +6,11 @@ import bdsm.common.events.BookIndexed;
 import bdsm.common.events.IndexRebuildRequested;
 import bdsm.common.model.Book;
 import bdsm.common.model.BookMetadata;
+import bdsm.common.text.Tokenizer;
+import bdsm.indexing.application.BookStore;
+import bdsm.indexing.application.IndexBook;
+import bdsm.indexing.application.RebuildIndex;
+import bdsm.indexing.datalake.LocalBookStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,7 +36,9 @@ class IndexingHandlersTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        handlers = new IndexingHandlers(new TimeHierarchyDatalake(root), datamart);
+        BookStore books = new LocalBookStore(new TimeHierarchyDatalake(root));
+        IndexBook indexBook = new IndexBook(books, new Tokenizer());
+        handlers = new IndexingHandlers(indexBook, new RebuildIndex(books, indexBook), publisher -> datamart);
     }
 
     @Test
@@ -41,8 +48,17 @@ class IndexingHandlersTest {
         handlers.onBookDownloaded(new BookDownloaded(11, path), published::add);
 
         assertEquals(new BookMetadata(11, "Alice", "Unknown", "en", null), datamart.published.get(11));
-        assertEquals(path, datamart.paths.get(11));
+        assertEquals(path, datamart.locations.get(11));
         assertEquals(List.of(new BookIndexed(11)), published);
+    }
+
+    @Test
+    void indexesTheDistinctTermsOfTheBody() throws Exception {
+        String path = store(new Book(11, "Title: Alice\n", "The rabbit, the RABBIT hole and a río"));
+
+        handlers.onBookDownloaded(new BookDownloaded(11, path), published::add);
+
+        assertEquals(Set.of("rabbit", "hole", "rio"), datamart.terms.get(11));
     }
 
     @Test
@@ -67,7 +83,7 @@ class IndexingHandlersTest {
 
     @Test
     void rebuildIndexesEveryBookInTheDatalakeIncludingOnesStoredByOtherProcesses() throws Exception {
-        datamart.index(new BookMetadata(500, "Stale", "Unknown", null, null), "old", "");
+        datamart.index(new BookMetadata(500, "Stale", "Unknown", null, null), "old", Set.of());
         store(new Book(1, "Title: One\n", "first"));
         store(new Book(2, "Title: Two\n", "second"));
 
