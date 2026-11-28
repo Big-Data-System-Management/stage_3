@@ -51,10 +51,19 @@ Work in progress. The code is still the Stage 2 system, and the sections after t
 | Any worker able to ingest, index and search, with its role chosen by configuration | To do |
 | Shared storage, so that a worker on any machine can read every book | To do |
 | Automatic discovery of instances and a gateway that routes searches only to ready instances | To do |
-| At least two distributed designs, each with its own deployment configuration | To do |
+| At least two distributed designs, each with its own deployment configuration | Designs chosen, to do |
 | Comparative benchmark and node-failure tests with data-integrity checks | To do |
 
-Sections still to be added: the compared designs, how to deploy each design on the cluster machines, the experiments and their results, and the link to the demonstration video.
+### Compared designs
+
+The two designs differ in where the inverted index lives, how updates reach the search instances and where queries are computed. They share the same service code and differ in the adapters selected by configuration and in their deployment.
+
+| Design | Index placement | Update propagation | Query computation |
+|---|---|---|---|
+| **Central index** (`central`) | One MongoDB replica set that every node reads and writes | Indexers write to the primary; the secondaries replicate it | Partly in MongoDB, which the search instances query over the network |
+| **Replicated index** (`replicated`) | A full copy in the memory of every search instance; no MongoDB for the index | Indexers publish each processed book as an event, and every search instance applies it to its own copy; periodic snapshots in shared storage let new or restarted instances catch up | Entirely inside each search instance, on its local copy |
+
+Sections still to be added: how to deploy each design on the cluster machines, the experiments and their results, and the link to the demonstration video.
 
 ---
 
