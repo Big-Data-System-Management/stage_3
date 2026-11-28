@@ -52,7 +52,7 @@ public class GutenbergSource implements BookSource {
         String url = String.format(URL_PATTERN, bookId, bookId);
         return HttpRequest.newBuilder()
                 .uri(URI.create(url))
-                .header("User-Agent", "stage2-ingestion/1.0 (ULPGC Big Data course project)")
+                .header("User-Agent", "stage3-ingestion/1.0 (ULPGC Big Data course project)")
                 .timeout(Duration.ofSeconds(HTTP_TIMEOUT_SECONDS))
                 .GET()
                 .build();

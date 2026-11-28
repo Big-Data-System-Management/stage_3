@@ -5,8 +5,8 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>bdsm.stage2</groupId>
-        <artifactId>stage2</artifactId>
+        <groupId>bdsm.stage3</groupId>
+        <artifactId>stage3</artifactId>
         <version>1.0.0</version>
     </parent>
 
@@ -18,7 +18,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>bdsm.stage2</groupId>
+            <groupId>bdsm.stage3</groupId>
             <artifactId>common</artifactId>
         </dependency>
         <dependency>

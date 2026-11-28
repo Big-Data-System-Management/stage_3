@@ -4,8 +4,8 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>bdsm.stage2</groupId>
-    <artifactId>stage2</artifactId>
+    <groupId>bdsm.stage3</groupId>
+    <artifactId>stage3</artifactId>
     <version>1.0.0</version>
     <packaging>pom</packaging>
 
@@ -33,7 +33,7 @@
     <dependencyManagement>
         <dependencies>
             <dependency>
-                <groupId>bdsm.stage2</groupId>
+                <groupId>bdsm.stage3</groupId>
                 <artifactId>common</artifactId>
                 <version>${project.version}</version>
             </dependency>
