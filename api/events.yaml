@@ -74,6 +74,21 @@ channels:
     subscribe:
       operationId: onBookIndexed
       message: {$ref: '#/components/messages/BookIndexed'}
+  VirtualTopic.BookProcessed:
+    description: |
+      Replicated index design only (INDEX_BACKEND=memory). A book was read from the datalake and processed: its
+      metadata was extracted and its text tokenized. Producer: indexing, instead of writing to MongoDB.
+      Consumer groups: one per search instance, search-<NODE_ID> (queue Consumer.search-<NODE_ID>.VirtualTopic.BookProcessed),
+      so every search instance receives every book and keeps a full copy of the index.
+      Processing: the search instance adds the book to the postings of each term and stores its metadata; the book
+      becomes visible on that instance only when both are applied.
+      Duplicates: applying a book that is already in the copy changes nothing.
+      Size: about 6,500 distinct terms per book on average (60-80 KB of JSON), up to about 85,000 for dictionaries
+      and Chinese books (about 1 MB).
+      Completion: GET /books/{book_id} on that search instance returns the book.
+    subscribe:
+      operationId: onBookProcessed
+      message: {$ref: '#/components/messages/BookProcessed'}
   VirtualTopic.IndexRebuildRequested:
     description: |
       The index must be rebuilt from every book in the datalake. Producer: feeder.
@@ -117,6 +132,37 @@ components:
         required: [book_id]
         properties:
           book_id: {type: integer, example: 11}
+    BookProcessed:
+      contentType: application/json
+      payload:
+        type: object
+        required: [book_id, node, metadata, terms]
+        properties:
+          book_id: {type: integer, example: 11}
+          node:
+            type: string
+            description: NODE_ID of the indexing instance that processed the book
+            example: pc2
+          metadata:
+            type: object
+            required: [book_id, title, author]
+            properties:
+              book_id: {type: integer, example: 11}
+              title: {type: string, example: "Alice's Adventures in Wonderland"}
+              author: {type: string, example: Lewis Carroll}
+              language:
+                type: string
+                description: ISO 639-1 code; absent when unknown
+                example: en
+              year:
+                type: integer
+                description: Original publication year; absent when unknown
+                example: 1865
+          terms:
+            type: array
+            description: Distinct terms of the body, tokenized as in the central index
+            items: {type: string}
+            example: [alice, rabbit, hole]
     IndexRebuildRequested:
       contentType: application/json
       payload:
