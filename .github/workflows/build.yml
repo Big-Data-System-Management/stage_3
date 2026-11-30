@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
@@ -23,8 +23,7 @@ jobs:
 
       - name: Start MongoDB
         run: |
-          uname -r
-          docker run -d --name mongodb -p 27017:27017 mongo:8.3.11
+          docker run -d --name mongodb -p 27017:27017 mongo:8.3.17
           for _ in $(seq 1 30); do
             if docker exec mongodb mongosh --quiet --eval 'db.runCommand({ping: 1}).ok'; then
               exit 0
