@@ -78,8 +78,10 @@ channels:
   VirtualTopic.BookProcessed:
     description: |
       Replicated index design only (INDEX_BACKEND=memory). A book was read from the datalake and processed: its
-      metadata was extracted and its text tokenized. Producer: indexing, instead of writing to MongoDB.
-      Consumer groups: one per search instance, search-<NODE_ID> (queue Consumer.search-<NODE_ID>.VirtualTopic.BookProcessed),
+      metadata was extracted and its text tokenized. Producer: indexing, instead of writing to MongoDB. It is
+      published in the same transaction as the acknowledgement of the BookDownloaded it comes from, followed by
+      BookIndexed; a redelivered BookDownloaded publishes it again.
+      Consumer groups: one per search instance, search-<INSTANCE_ID> (queue Consumer.search-<INSTANCE_ID>.VirtualTopic.BookProcessed),
       so every search instance receives every book and keeps a full copy of the index.
       Processing: the search instance adds the book to the postings of each term and stores its metadata; the book
       becomes visible on that instance only when both are applied.
@@ -103,6 +105,8 @@ channels:
       the previous index stays in use.
       Completion: no event is published. last_update in GET /index/status changes when the replacement happens, and
       the indexing log reports the number of books rebuilt.
+      Replicated index design (INDEX_BACKEND=memory): the rebuild is not supported yet. The event is acknowledged
+      and logged without changing anything.
     subscribe:
       operationId: onIndexRebuildRequested
       message: {$ref: '#/components/messages/IndexRebuildRequested'}
