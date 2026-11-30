@@ -5,8 +5,8 @@ import bdsm.common.model.BookMetadata;
 import bdsm.search.query.BookFilter;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,20 +19,35 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 public class InMemoryIndex implements BookRepository {
 
-    private final Map<String, Set<Integer>> postings = new HashMap<>();
+    private final Map<String, int[]> postings = new HashMap<>();
     private final TreeMap<Integer, BookMetadata> books = new TreeMap<>();
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
+    private Integer lastBook;
 
     public void apply(BookProcessed book) {
         write(() -> {
             if (books.containsKey(book.bookId())) return;
             for (String term : book.terms()) {
-                postings.computeIfAbsent(term, key -> new HashSet<>()).add(book.bookId());
+                postings.merge(term, new int[]{book.bookId()}, (ids, added) -> withId(ids, book.bookId()));
             }
             books.put(book.bookId(), book.metadata());
+            lastBook = book.bookId();
+        });
+    }
+
+    public IndexSnapshot snapshot(String instance, long takenAt) {
+        return read(() -> new IndexSnapshot(instance, takenAt, lastBook, List.copyOf(books.values()), new HashMap<>(postings)));
+    }
+
+    public void restore(IndexSnapshot snapshot) {
+        write(() -> {
+            snapshot.postings().forEach((term, ids) -> postings.merge(term, ids, InMemoryIndex::union));
+            snapshot.books().forEach(book -> books.putIfAbsent(book.bookId(), book));
+            if (lastBook == null) lastBook = snapshot.lastBook();
         });
     }
 
@@ -40,13 +55,17 @@ public class InMemoryIndex implements BookRepository {
         return read(books::size);
     }
 
+    public Integer lastBook() {
+        return read(() -> lastBook);
+    }
+
     @Override
     public Map<String, Set<Integer>> findPostings(Set<String> terms) {
         return read(() -> {
             Map<String, Set<Integer>> result = new HashMap<>();
             for (String term : terms) {
-                Set<Integer> ids = postings.get(term);
-                if (ids != null) result.put(term, Set.copyOf(ids));
+                int[] ids = postings.get(term);
+                if (ids != null) result.put(term, Arrays.stream(ids).boxed().collect(Collectors.toUnmodifiableSet()));
             }
             return result;
         });
@@ -77,6 +96,33 @@ public class InMemoryIndex implements BookRepository {
         return read(() -> new FilterValues(
                 books.values().stream().map(BookMetadata::language).filter(Objects::nonNull).distinct().sorted().toList(),
                 books.values().stream().map(BookMetadata::year).filter(Objects::nonNull).distinct().sorted().toList()));
+    }
+
+    private static int[] withId(int[] ids, int bookId) {
+        int position = Arrays.binarySearch(ids, bookId);
+        if (position >= 0) return ids;
+        int insertAt = -position - 1;
+        int[] result = new int[ids.length + 1];
+        System.arraycopy(ids, 0, result, 0, insertAt);
+        result[insertAt] = bookId;
+        System.arraycopy(ids, insertAt, result, insertAt + 1, ids.length - insertAt);
+        return result;
+    }
+
+    private static int[] union(int[] first, int[] second) {
+        int[] result = new int[first.length + second.length];
+        int i = 0, j = 0, size = 0;
+        while (i < first.length || j < second.length) {
+            int next;
+            if (j == second.length || (i < first.length && first[i] < second[j])) next = first[i++];
+            else if (i == first.length || second[j] < first[i]) next = second[j++];
+            else {
+                next = first[i++];
+                j++;
+            }
+            result[size++] = next;
+        }
+        return size == result.length ? result : Arrays.copyOf(result, size);
     }
 
     private static boolean matches(BookMetadata book, BookFilter filter) {
