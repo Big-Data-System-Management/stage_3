@@ -12,16 +12,6 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      mongodb:
-        image: mongo:8.3.11
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     steps:
       - uses: actions/checkout@v5
 
@@ -31,10 +21,22 @@ jobs:
           java-version: "17"
           cache: maven
 
+      - name: Start MongoDB
+        run: |
+          docker run -d --name mongodb -p 27017:27017 mongo:8.3.11
+          for _ in $(seq 1 30); do
+            if docker exec mongodb mongosh --quiet --eval 'db.runCommand({ping: 1}).ok'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs mongodb
+          exit 1
+
       - run: mvn -B clean package
 
       - if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: surefire-reports
           path: "**/target/surefire-reports/"
