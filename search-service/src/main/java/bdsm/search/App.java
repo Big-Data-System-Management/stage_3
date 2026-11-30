@@ -40,6 +40,10 @@ public class App {
         app.start(port);
     }
 
+    static MongoClient createMongoClient(String uri) {
+        return MongoClients.create(uri);
+    }
+
     public static Javalin createServer(SearchService service, int threads, String corsOrigin) {
         Javalin app = ServiceApp.create("search-service", threads);
         Cors.enable(app, corsOrigin);
@@ -48,7 +52,7 @@ public class App {
     }
 
     private static BookRepository mongoRepository(List<AutoCloseable> resources) {
-        MongoClient client = MongoClients.create(Config.get("MONGO_URI", "mongodb://localhost:27017"));
+        MongoClient client = createMongoClient(Config.get("MONGO_URI", "mongodb://localhost:27017"));
         resources.add(client);
         return new MongoBookRepository(client.getDatabase(Config.get("MONGO_DATABASE", "search_engine")));
     }
