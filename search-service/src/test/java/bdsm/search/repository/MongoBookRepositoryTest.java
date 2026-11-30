@@ -2,34 +2,64 @@ package bdsm.search.repository;
 
 import bdsm.common.config.Config;
 import bdsm.common.model.BookMetadata;
+import bdsm.search.query.BookFilter;
+import com.mongodb.ConnectionString;
+import com.mongodb.MongoClientSettings;
 import com.mongodb.MongoException;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.UpdateOptions;
 import com.mongodb.client.model.Updates;
+import com.mongodb.event.CommandListener;
+import com.mongodb.event.CommandStartedEvent;
 import org.bson.Document;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 import java.util.Date;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static com.mongodb.client.model.Filters.eq;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class MongoBookRepositoryTest extends BookRepositoryContractTest {
 
+    private static final List<String> COMMANDS = new CopyOnWriteArrayList<>();
+
     private static MongoClient client;
     private MongoDatabase database;
+    private BookRepository repository;
 
     @BeforeAll
     static void connect() {
         String uri = Config.get("MONGO_URI", "mongodb://localhost:27017");
         String separator = uri.contains("?") ? "&" : "/?";
-        client = MongoClients.create(uri + separator + "serverSelectionTimeoutMS=1000");
+        client = MongoClients.create(MongoClientSettings.builder()
+                .applyConnectionString(new ConnectionString(uri + separator + "serverSelectionTimeoutMS=1000"))
+                .addCommandListener(new CommandListener() {
+                    @Override
+                    public void commandStarted(CommandStartedEvent event) {
+                        COMMANDS.add(event.getCommandName());
+                    }
+                })
+                .build());
         assumeTrue(isAvailable(), "MongoDB is not available, skipping MongoBookRepositoryTest");
+    }
+
+    @Test
+    void findPublishedSendsASingleRequestToMongoDB() {
+        COMMANDS.clear();
+
+        repository.findPublished(Set.of(11, 12, 2000, 30), new BookFilter(null, "en", null), 1, 2);
+
+        assertEquals(List.of("aggregate"), COMMANDS);
     }
 
     private static boolean isAvailable() {
@@ -54,7 +84,8 @@ class MongoBookRepositoryTest extends BookRepositoryContractTest {
     @Override
     protected BookRepository createRepository() {
         database = client.getDatabase("search_engine_test_" + UUID.randomUUID().toString().replace("-", ""));
-        return new MongoBookRepository(database);
+        repository = new MongoBookRepository(database);
+        return repository;
     }
 
     @Override
