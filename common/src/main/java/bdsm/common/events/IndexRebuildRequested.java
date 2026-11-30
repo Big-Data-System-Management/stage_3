@@ -1,4 +1,10 @@
 package bdsm.common.events;
 
-public record IndexRebuildRequested() {
+import bdsm.common.config.Config;
+
+public record IndexRebuildRequested(String node) {
+
+    public IndexRebuildRequested() {
+        this(Config.nodeId());
+    }
 }

@@ -160,10 +160,12 @@ Consumed by the services, through the broker. Contract: [`api/events.yaml`](api/
 
 | Event | Producer | Consumer | Payload |
 |---|---|---|---|
-| `BookRequested` | feeder | ingestion | `{"book_id": 11}` |
-| `BookDownloaded` | ingestion | indexing | `{"book_id": 11, "path": "20261028/10"}`, folder relative to `DATALAKE_PATH` |
-| `BookIndexed` | indexing | none yet | `{"book_id": 11}` |
-| `IndexRebuildRequested` | feeder | indexing | `{}` |
+| `BookRequested` | feeder | ingestion | `{"book_id": 11, "node": "pc4"}` |
+| `BookDownloaded` | ingestion | indexing | `{"book_id": 11, "path": "20261028/10", "node": "pc1"}`, folder relative to `DATALAKE_PATH` |
+| `BookIndexed` | indexing | none yet | `{"book_id": 11, "node": "pc2"}` |
+| `IndexRebuildRequested` | feeder | indexing | `{"node": "pc4"}` |
+
+`node` is the `NODE_ID` of the instance that published the event.
 
 ### Operational
 
@@ -274,6 +276,7 @@ Settings are read from environment variables or `-D` system properties.
 | `INGESTION_HTTP_THREADS` / `INDEXING_HTTP_THREADS` / `SEARCH_HTTP_THREADS` | 8 / 8 / 32 | HTTP threads of each service |
 | `INGESTION_WORKERS` / `INDEXING_WORKERS` | 1 / 2 | event consumers per process |
 | `BROKER_URL` | `tcp://localhost:61616` | every module except search |
+| `NODE_ID` | hostname | every module that publishes events; name of the machine, sent as `node` in every event |
 | `QUEUE_PREFETCH` | 1 | messages each consumer reserves in advance |
 | `MAX_REDELIVERIES` | 5 | every consumer |
 | `REDELIVERY_DELAY_MS` | 1000 | first redelivery delay, doubled on every retry |
