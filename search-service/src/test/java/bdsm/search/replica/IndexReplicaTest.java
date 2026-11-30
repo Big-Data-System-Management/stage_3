@@ -2,6 +2,7 @@ package bdsm.search.replica;
 
 import bdsm.common.events.BookProcessed;
 import bdsm.common.model.BookMetadata;
+import bdsm.search.readiness.Readiness;
 import bdsm.search.repository.InMemoryIndex;
 import bdsm.search.repository.IndexSnapshot;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,11 +47,11 @@ class IndexReplicaTest {
         queueEmpty.set(false);
 
         replica.tick();
-        assertEquals(new Readiness(false, "catching up with the queue", 0, null), replica.readiness());
+        assertEquals(new Readiness(false, "catching up with the queue", 0, null), replica.check());
 
         queueEmpty.set(true);
         replica.tick();
-        assertEquals(new Readiness(true, "ready", 0, null), replica.readiness());
+        assertEquals(new Readiness(true, "ready", 0, null), replica.check());
     }
 
     @Test
@@ -60,7 +61,7 @@ class IndexReplicaTest {
 
         replica.tick();
 
-        assertEquals(new Readiness(false, "waiting for a snapshot newer than the queue", 0, null), replica.readiness());
+        assertEquals(new Readiness(false, "waiting for a snapshot newer than the queue", 0, null), replica.check());
     }
 
     @Test
@@ -70,7 +71,7 @@ class IndexReplicaTest {
 
         replica.tick();
 
-        assertFalse(replica.readiness().ready());
+        assertFalse(replica.check().ready());
     }
 
     @Test
@@ -83,7 +84,7 @@ class IndexReplicaTest {
         store.save(snapshotOf(clock.get() + MARGIN, ALICE, QUIJOTE));
         replica.tick();
 
-        assertEquals(new Readiness(true, "ready", 3, 1524), replica.readiness());
+        assertEquals(new Readiness(true, "ready", 3, 1524), replica.check());
         assertEquals(Map.of("alice", Set.of(11)), index.findPostings(Set.of("alice")));
     }
 
@@ -95,7 +96,7 @@ class IndexReplicaTest {
         queueEmpty.set(false);
         replica.tick();
 
-        assertTrue(replica.readiness().ready());
+        assertTrue(replica.check().ready());
     }
 
     @Test

@@ -2,13 +2,15 @@ package bdsm.search.replica;
 
 import bdsm.common.events.BookProcessed;
 import bdsm.search.repository.InMemoryIndex;
+import bdsm.search.readiness.Readiness;
+import bdsm.search.readiness.ReadinessCheck;
 import bdsm.search.repository.IndexSnapshot;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
-public class IndexReplica {
+public class IndexReplica implements ReadinessCheck {
 
     public record Settings(String instanceId, int snapshotIntervalBooks, long snapshotMaxAgeMs, long clockMarginMs) {
     }
@@ -60,7 +62,8 @@ public class IndexReplica {
         if (phase == Phase.READY) writeSnapshotIfDue();
     }
 
-    public Readiness readiness() {
+    @Override
+    public Readiness check() {
         Phase current = phase;
         return new Readiness(current == Phase.READY, current.reason, index.size(), index.lastBook());
     }
