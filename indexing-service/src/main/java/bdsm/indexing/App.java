@@ -5,16 +5,24 @@ import bdsm.common.datalake.TimeHierarchyDatalake;
 import bdsm.common.events.BookDownloaded;
 import bdsm.common.events.EventBus;
 import bdsm.common.events.IndexRebuildRequested;
+import bdsm.common.events.Publisher;
+import bdsm.common.http.ApiError;
 import bdsm.common.http.ServiceApp;
 import bdsm.common.text.Tokenizer;
 import bdsm.indexing.api.IndexingController;
 import bdsm.indexing.application.BookStore;
 import bdsm.indexing.application.IndexBook;
+import bdsm.indexing.application.IndexWriter;
 import bdsm.indexing.application.RebuildIndex;
 import bdsm.indexing.datalake.LocalBookStore;
 import bdsm.indexing.events.IndexingHandlers;
+import bdsm.indexing.index.EventIndexWriter;
 import bdsm.indexing.index.MongoDatamart;
 import io.javalin.Javalin;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
 
 public class App {
 
@@ -22,24 +30,49 @@ public class App {
         int port = Config.getInt("INDEXING_PORT", 7002);
         int threads = Config.getInt("INDEXING_HTTP_THREADS", 8);
         int workers = Config.getInt("INDEXING_WORKERS", 2);
+        String backend = Config.get("INDEX_BACKEND", "mongo");
         BookStore books = new LocalBookStore(new TimeHierarchyDatalake(Config.getPath("DATALAKE_PATH", "datalake")));
-        MongoDatamart datamart = new MongoDatamart(
-                Config.get("MONGO_URI", "mongodb://localhost:27017"),
-                Config.get("MONGO_DATABASE", "search_engine"));
         IndexBook indexBook = new IndexBook(books, new Tokenizer());
         RebuildIndex rebuildIndex = new RebuildIndex(books, indexBook);
 
-        IndexingHandlers handlers = new IndexingHandlers(indexBook, rebuildIndex, publisher -> datamart);
+        Javalin app = ServiceApp.create("indexing-service", threads);
+        List<AutoCloseable> resources = new ArrayList<>();
+        Function<Publisher, IndexWriter> writers = switch (backend) {
+            case "mongo" -> mongoWriters(app, resources);
+            case "memory" -> eventWriters(app);
+            default -> throw new IllegalArgumentException("INDEX_BACKEND must be mongo or memory, got: " + backend);
+        };
+
+        IndexingHandlers handlers = new IndexingHandlers(indexBook, rebuildIndex, writers);
         EventBus events = EventBus.fromConfig();
+        resources.add(0, events);
         events.subscribe(BookDownloaded.class, "indexing", workers, handlers::onBookDownloaded);
         events.subscribe(IndexRebuildRequested.class, "indexing", 1, handlers::onRebuildRequested);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            events.close();
-            datamart.close();
-        }));
-
-        Javalin app = ServiceApp.create("indexing-service", threads);
-        new IndexingController(datamart).register(app);
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> resources.forEach(App::closeQuietly)));
         app.start(port);
+    }
+
+    private static Function<Publisher, IndexWriter> mongoWriters(Javalin app, List<AutoCloseable> resources) {
+        MongoDatamart datamart = new MongoDatamart(
+                Config.get("MONGO_URI", "mongodb://localhost:27017"),
+                Config.get("MONGO_DATABASE", "search_engine"));
+        resources.add(datamart);
+        new IndexingController(datamart).register(app);
+        return publisher -> datamart;
+    }
+
+    private static Function<Publisher, IndexWriter> eventWriters(Javalin app) {
+        String node = Config.nodeId();
+        app.get("/index/status", ctx -> ctx.status(501).json(new ApiError("not_implemented",
+                "With INDEX_BACKEND=memory the index lives in the search instances; ask them instead")));
+        return publisher -> new EventIndexWriter(publisher, node);
+    }
+
+    private static void closeQuietly(AutoCloseable resource) {
+        try {
+            resource.close();
+        } catch (Exception e) {
+            System.err.println("[Indexing] Error closing " + resource.getClass().getSimpleName() + ": " + e.getMessage());
+        }
     }
 }
