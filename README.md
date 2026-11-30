@@ -277,6 +277,7 @@ Settings are read from environment variables or `-D` system properties.
 | `INGESTION_WORKERS` / `INDEXING_WORKERS` | 1 / 2 | event consumers per process |
 | `BROKER_URL` | `tcp://localhost:61616` | every module except search |
 | `NODE_ID` | hostname | every module that publishes events; name of the machine, sent as `node` in every event |
+| `INSTANCE_ID` | hostname | every module; name of this replica of a service, for example `pc1-search-2`; must be unique in the cluster |
 | `QUEUE_PREFETCH` | 1 | messages each consumer reserves in advance |
 | `MAX_REDELIVERIES` | 5 | every consumer |
 | `REDELIVERY_DELAY_MS` | 1000 | first redelivery delay, doubled on every retry |

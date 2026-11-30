@@ -33,6 +33,10 @@ public final class Config {
         return get("NODE_ID", HOSTNAME);
     }
 
+    public static String instanceId() {
+        return get("INSTANCE_ID", HOSTNAME);
+    }
+
     private static String hostname() {
         try {
             return InetAddress.getLocalHost().getHostName();
