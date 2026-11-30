@@ -1,31 +1,41 @@
 package bdsm.search;
 
 import bdsm.common.config.Config;
+import bdsm.common.events.EventBus;
 import bdsm.common.http.ServiceApp;
 import bdsm.common.text.Tokenizer;
 import bdsm.search.api.Cors;
 import bdsm.search.api.SearchController;
+import bdsm.search.events.IndexUpdates;
 import bdsm.search.query.SearchService;
+import bdsm.search.repository.BookRepository;
+import bdsm.search.repository.InMemoryIndex;
 import bdsm.search.repository.MongoBookRepository;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import io.javalin.Javalin;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class App {
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         int port = Config.getInt("SEARCH_PORT", 7003);
         int threads = Config.getInt("SEARCH_HTTP_THREADS", 32);
         String corsOrigin = Config.get("SEARCH_CORS_ORIGIN", "*");
-        String mongoUri = Config.get("MONGO_URI", "mongodb://localhost:27017");
-        String databaseName = Config.get("MONGO_DATABASE", "search_engine");
+        String backend = Config.get("INDEX_BACKEND", "mongo");
 
-        MongoClient client = MongoClients.create(mongoUri);
-        SearchService service = new SearchService(new MongoBookRepository(client.getDatabase(databaseName)), new Tokenizer());
-        Javalin app = createServer(service, threads, corsOrigin);
+        List<AutoCloseable> resources = new ArrayList<>();
+        BookRepository repository = switch (backend) {
+            case "mongo" -> mongoRepository(resources);
+            case "memory" -> memoryIndex(resources);
+            default -> throw new IllegalArgumentException("INDEX_BACKEND must be mongo or memory, got: " + backend);
+        };
+        Javalin app = createServer(new SearchService(repository, new Tokenizer()), threads, corsOrigin);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             app.stop();
-            client.close();
+            resources.forEach(App::closeQuietly);
         }));
         app.start(port);
     }
@@ -35,5 +45,27 @@ public class App {
         Cors.enable(app, corsOrigin);
         new SearchController(service).register(app);
         return app;
+    }
+
+    private static BookRepository mongoRepository(List<AutoCloseable> resources) {
+        MongoClient client = MongoClients.create(Config.get("MONGO_URI", "mongodb://localhost:27017"));
+        resources.add(client);
+        return new MongoBookRepository(client.getDatabase(Config.get("MONGO_DATABASE", "search_engine")));
+    }
+
+    private static BookRepository memoryIndex(List<AutoCloseable> resources) throws Exception {
+        InMemoryIndex index = new InMemoryIndex();
+        EventBus events = EventBus.fromConfig();
+        resources.add(events);
+        IndexUpdates.subscribe(events, Config.get("INSTANCE_ID", Config.nodeId()), index);
+        return index;
+    }
+
+    private static void closeQuietly(AutoCloseable resource) {
+        try {
+            resource.close();
+        } catch (Exception e) {
+            System.err.println("[Search] Error closing " + resource.getClass().getSimpleName() + ": " + e.getMessage());
+        }
     }
 }
