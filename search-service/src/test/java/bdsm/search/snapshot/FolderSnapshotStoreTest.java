@@ -49,9 +49,20 @@ class FolderSnapshotStoreTest {
         store.save(snapshot("pc1-search-1", 2_000));
 
         try (Stream<Path> files = Files.list(root)) {
-            assertEquals(List.of("index-0000000001500-pc2-search-1.json", "index-0000000002000-pc1-search-1.json"),
+            assertEquals(List.of("index-0000000001500-pc2-search-1.json.gz", "index-0000000002000-pc1-search-1.json.gz"),
                     files.map(file -> file.getFileName().toString()).sorted().toList());
         }
+    }
+
+    @Test
+    void snapshotsAreStoredCompressedWithGzip() throws Exception {
+        FolderSnapshotStore store = new FolderSnapshotStore(root);
+        store.save(snapshot("pc1-search-1", 1_000));
+
+        byte[] content = Files.readAllBytes(root.resolve("index-0000000001000-pc1-search-1.json.gz"));
+
+        assertEquals(0x1f, content[0] & 0xff);
+        assertEquals(0x8b, content[1] & 0xff);
     }
 
     private static IndexSnapshot snapshot(String instance, long takenAt) {
