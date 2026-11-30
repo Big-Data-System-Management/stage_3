@@ -2,6 +2,7 @@ name: stage3-central
 
 include:
   - replica-set.yml
+  - ../gateway/gateway.yml
 
 x-worker: &worker
   image: ghcr.io/big-data-system-management/stage3-worker:${WORKER_TAG:-latest}
@@ -24,6 +25,7 @@ x-env: &env
   BOOK_SOURCE: ${BOOK_SOURCE:-gutenberg}
   MONGO_URI: mongodb://host.docker.internal:27017,host.docker.internal:27018,host.docker.internal:27019/?replicaSet=rs0
   MONGO_DATABASE: search_engine
+  CONSUL_ADDR: consul:8500
 
 x-search-env: &search-env
   <<: *env
@@ -53,6 +55,7 @@ services:
       ROLE: ingestion
       NODE_ID: pc1
       INSTANCE_ID: pc1-ingestion-1
+      ADVERTISE_HOST: pc1-ingestion
     ports:
       - "7001:7001"
 
@@ -63,6 +66,7 @@ services:
       ROLE: indexing
       NODE_ID: pc1
       INSTANCE_ID: pc1-indexing-1
+      ADVERTISE_HOST: pc1-indexing
     ports:
       - "7002:7002"
 
@@ -73,6 +77,7 @@ services:
       ROLE: search
       NODE_ID: pc1
       INSTANCE_ID: pc1-search-1
+      ADVERTISE_HOST: pc1-search
     ports:
       - "7003:7003"
 
@@ -83,6 +88,7 @@ services:
       ROLE: ingestion
       NODE_ID: pc2
       INSTANCE_ID: pc2-ingestion-1
+      ADVERTISE_HOST: pc2-ingestion
     ports:
       - "7011:7001"
 
@@ -93,6 +99,7 @@ services:
       ROLE: indexing
       NODE_ID: pc2
       INSTANCE_ID: pc2-indexing-1
+      ADVERTISE_HOST: pc2-indexing
     ports:
       - "7012:7002"
 
@@ -103,6 +110,7 @@ services:
       ROLE: search
       NODE_ID: pc2
       INSTANCE_ID: pc2-search-1
+      ADVERTISE_HOST: pc2-search
     ports:
       - "7013:7003"
 
