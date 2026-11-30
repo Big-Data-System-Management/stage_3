@@ -14,6 +14,14 @@ public final class IndexUpdates {
         events.subscribe(BookProcessed.class, queueGroup(instanceId), 1, (event, publisher) -> index.apply(event));
     }
 
+    public static String requireInstanceId(String instanceId) {
+        if (instanceId == null || instanceId.isBlank()) {
+            throw new IllegalStateException(
+                    "INSTANCE_ID is required with INDEX_BACKEND=memory, because it names the queue of this search instance");
+        }
+        return instanceId.strip();
+    }
+
     static String queueGroup(String instanceId) {
         return "search-" + instanceId.replace('.', '-');
     }

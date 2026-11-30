@@ -57,7 +57,7 @@ public class App {
         InMemoryIndex index = new InMemoryIndex();
         EventBus events = EventBus.fromConfig();
         resources.add(events);
-        IndexUpdates.subscribe(events, Config.get("INSTANCE_ID", Config.nodeId()), index);
+        IndexUpdates.subscribe(events, IndexUpdates.requireInstanceId(Config.get("INSTANCE_ID", null)), index);
         return index;
     }
 
