@@ -25,6 +25,7 @@ public class InMemoryIndex implements BookRepository {
     private final Map<String, Set<Integer>> postings = new HashMap<>();
     private final TreeMap<Integer, BookMetadata> books = new TreeMap<>();
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
+    private Integer lastBook;
 
     public void apply(BookProcessed book) {
         write(() -> {
@@ -33,11 +34,32 @@ public class InMemoryIndex implements BookRepository {
                 postings.computeIfAbsent(term, key -> new HashSet<>()).add(book.bookId());
             }
             books.put(book.bookId(), book.metadata());
+            lastBook = book.bookId();
+        });
+    }
+
+    public IndexSnapshot snapshot(String instance, long takenAt) {
+        return read(() -> {
+            Map<String, List<Integer>> copiedPostings = new HashMap<>();
+            postings.forEach((term, ids) -> copiedPostings.put(term, List.copyOf(ids)));
+            return new IndexSnapshot(instance, takenAt, lastBook, List.copyOf(books.values()), copiedPostings);
+        });
+    }
+
+    public void restore(IndexSnapshot snapshot) {
+        write(() -> {
+            snapshot.postings().forEach((term, ids) -> postings.computeIfAbsent(term, key -> new HashSet<>()).addAll(ids));
+            snapshot.books().forEach(book -> books.putIfAbsent(book.bookId(), book));
+            if (lastBook == null) lastBook = snapshot.lastBook();
         });
     }
 
     public int size() {
         return read(books::size);
+    }
+
+    public Integer lastBook() {
+        return read(() -> lastBook);
     }
 
     @Override
