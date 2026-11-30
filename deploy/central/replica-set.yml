@@ -1,7 +1,7 @@
 name: stage3-replica-set
 
 x-member: &member
-  image: mongo:8.3.11
+  image: mongo:8.3.17
   restart: unless-stopped
   extra_hosts:
     - "host.docker.internal:host-gateway"
@@ -46,7 +46,7 @@ services:
       - mongo3-data:/data/db
 
   replica-set-init:
-    image: mongo:8.3.11
+    image: mongo:8.3.17
     container_name: stage3-replica-set-init
     restart: "no"
     extra_hosts:
