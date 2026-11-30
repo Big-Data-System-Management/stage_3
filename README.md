@@ -129,7 +129,7 @@ The services coordinate by choreography through an ActiveMQ broker: there is no 
 How the events flow:
 
 - Every event goes to an ActiveMQ virtual topic `VirtualTopic.<Event>`. Each consuming service reads its own queue `Consumer.<group>.VirtualTopic.<Event>`, so every service gets one copy and the replicas of a service share it.
-- Consumers use transacted sessions: a message is acknowledged only when its handler finishes, together with the events the handler published. A failure rolls both back and the message is redelivered up to 5 times (after 1, 2, 4, 8 and 16 s), then it goes to `ActiveMQ.DLQ`.
+- Consumers use transacted sessions: a message is acknowledged only when its handler finishes, together with the events the handler published. A failure rolls both back and the message goes back to the broker at once, so the consumer goes on with the next messages. The broker redelivers it up to 5 times (after 1.1, 2.2, 4.4, 8.8 and 17.6 s), then it goes to `ActiveMQ.DLQ`. The retries are configured in the broker, in [`docker/activemq/activemq.xml`](docker/activemq/activemq.xml).
 - Delivery is at least once, so every handler is idempotent: a stored book is not downloaded again, a published book is not indexed again, and postings are updated with `$addToSet`.
 - Indexing writes a book with status `indexing` and switches it to `published` when its postings are written. Search only returns published books.
 - On a new broker, start the services before the feeder: the broker only copies events into queues that already exist.
@@ -205,7 +205,7 @@ With [Docker Desktop](https://www.docker.com/products/docker-desktop/) running, 
 docker compose up -d
 ```
 
-This starts MongoDB 8.3.17 and ActiveMQ 6.2.0. Stop them with `docker compose down`. Data is kept in Docker volumes between runs; `docker compose down -v` deletes it. The ActiveMQ web console is at `http://localhost:8161` (user `admin`, password `admin`).
+This starts MongoDB 8.3.17 and ActiveMQ 6.2.0. Stop them with `docker compose down`. Data is kept in Docker volumes between runs; `docker compose down -v` deletes it. The ActiveMQ web console is at `http://localhost:8161` (user `admin`, password `admin`). ActiveMQ uses [`docker/activemq/activemq.xml`](docker/activemq/activemq.xml), which turns on the redelivery plugin; every broker of the project must use that file.
 
 ### MongoDB as a replica set
 
@@ -229,7 +229,7 @@ The members announce themselves as `localhost`, so this replica set only serves 
 ### MongoDB and ActiveMQ installed manually
 
 - MongoDB Community Server from [mongodb.com](https://www.mongodb.com/try/download/community)
-- ActiveMQ Classic from [activemq.apache.org](https://activemq.apache.org/components/classic/download/): unzip it and run `java -jar bin/activemq.jar start` from its folder
+- ActiveMQ Classic from [activemq.apache.org](https://activemq.apache.org/components/classic/download/): unzip it, copy [`docker/activemq/activemq.xml`](docker/activemq/activemq.xml) over its `conf/activemq.xml` and run `java -jar bin/activemq.jar start` from its folder
 
 Do not run Docker and a manual installation at the same time: they use the same ports.
 
@@ -297,8 +297,6 @@ Settings are read from environment variables or `-D` system properties.
 | `BROKER_URL` | `tcp://localhost:61616` | every module except search |
 | `NODE_ID` | hostname | every module that publishes events; name of the machine, sent as `node` in every event |
 | `QUEUE_PREFETCH` | 1 | messages each consumer reserves in advance |
-| `MAX_REDELIVERIES` | 5 | every consumer |
-| `REDELIVERY_DELAY_MS` | 1000 | first redelivery delay, doubled on every retry |
 | `DATALAKE_PATH` | `datalake` | ingestion, indexing |
 | `BOOK_SOURCE` | `gutenberg` | ingestion; a folder such as `sample_dataset` reads books offline |
 | `MONGO_URI` | `mongodb://localhost:27017` | indexing, search |
@@ -344,9 +342,9 @@ By hand, start another process with a different port, for example `java -DINDEXI
 bash scripts/validate.sh
 ```
 
-It builds the services, starts everything with its own database (`validation`) and datalake, runs the 48 validation tests against the running services and stops everything. It reads books from `sample_dataset`, so it needs no network access. It takes about 5 minutes. To run one class only: `bash scripts/validate.sh SearchApiIT`. Reports go to `benchmark/logs/validation/`.
+It builds the services, starts everything with its own database (`validation`) and datalake, runs the 49 validation tests against the running services and stops everything. It reads books from `sample_dataset`, so it needs no network access. It takes about 6 minutes, most of it waiting for the broker retries. To run one class only: `bash scripts/validate.sh SearchApiIT`. Reports go to `benchmark/logs/validation/`.
 
-Expected result: 48 tests, 0 failures.
+Expected result: 49 tests, 0 failures.
 
 | Class | Tests | Checks | Expected result |
 |---|---|---|---|
@@ -356,6 +354,7 @@ Expected result: 48 tests, 0 failures.
 | `IdempotencyIT` | 3 | The same book requested twice, `BookDownloaded` repeated, two copies at the same time | One record in `books`, one document per term, the id once in its postings, `books_indexed` equal to 1 |
 | `QueueDurabilityIT` | 2 | With indexing or ingestion stopped, the event waits in its queue | Processed when the service starts again |
 | `DeadLetterIT` | 2 | An event that always fails and a message that is not JSON | Both end in `ActiveMQ.DLQ` after 5 redeliveries |
+| `RedeliveryIT` | 1 | A failing event with the broker redelivery plugin | Tried 6 times (1 + 5 redeliveries) before `ActiveMQ.DLQ` |
 | `ReplicasIT` | 1 | Two indexing replicas with 12 books | Each `BookIndexed` arrives once and both replicas work |
 
 These tests do not run in `mvn clean package`: the `integration` module only exists with the `-Pintegration` profile.

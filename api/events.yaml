@@ -23,10 +23,12 @@ info:
     finishes, together with the events the handler published. If the handler fails, the transaction is rolled
     back: its published events are discarded and the message is redelivered.
 
-    Retries: up to MAX_REDELIVERIES (default 5) redeliveries. The delay starts at REDELIVERY_DELAY_MS
-    (default 1000 ms) and doubles on every retry (1, 2, 4, 8 and 16 s by default). While a message waits for
-    its redelivery, the consumer keeps processing the next messages. After the last retry the message is moved
-    to the dead-letter queue ActiveMQ.DLQ.
+    Retries: the broker redelivers, not the consumer. A rolled-back message goes back to the broker at once,
+    so the consumer goes on with the next messages, however many are failing. The redelivery plugin of the broker
+    (docker/activemq/activemq.xml) sends it again up to 5 times, after 1.1, 2.2, 4.4, 8.8 and 17.6 s (the plugin
+    needs a first delay above 1 s), to any consumer of the queue. After the last retry the message is moved to
+    the dead-letter queue ActiveMQ.DLQ. A pending redelivery survives a restart of the broker. A broker started
+    without that configuration moves a failing message to ActiveMQ.DLQ at once; RedeliveryIT checks it.
 
     Duplicates: delivery is at least once, so every handler is idempotent (rules per channel below).
 
