@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class InMemoryIndexSnapshotTest {
@@ -78,8 +79,29 @@ class InMemoryIndexSnapshotTest {
 
         source.apply(processed(HAMLET, "adventures"));
 
-        assertEquals(List.of(11, 2000), snapshot.postings().get("adventures").stream().sorted().toList());
+        assertArrayEquals(new int[]{11, 2000}, snapshot.postings().get("adventures"));
         assertEquals(3, snapshot.books().size());
+    }
+
+    @Test
+    void postingsAreSortedWithoutDuplicatesWhateverTheOrderOfArrival() {
+        InMemoryIndex index = new InMemoryIndex();
+        index.apply(processed(QUIJOTE, "adventures", "adventures"));
+        index.apply(processed(ALICE, "adventures"));
+        index.apply(processed(HAMLET, "adventures"));
+        index.apply(processed(ALICE, "adventures"));
+
+        assertArrayEquals(new int[]{11, 1524, 2000}, index.snapshot("pc1-search-1", 1000L).postings().get("adventures"));
+    }
+
+    @Test
+    void restoringMergesThePostingsOfTheSnapshotWithTheBooksAlreadyApplied() {
+        InMemoryIndex copy = new InMemoryIndex();
+        copy.apply(processed(HAMLET, "adventures"));
+
+        copy.restore(source.snapshot("pc1-search-1", 1000L));
+
+        assertArrayEquals(new int[]{11, 1524, 2000}, copy.snapshot("pc1-search-1", 2000L).postings().get("adventures"));
     }
 
     private static void assertSameIndex(InMemoryIndex expected, InMemoryIndex actual) {
