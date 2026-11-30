@@ -72,7 +72,7 @@ Sections still to be added: how to deploy each design on the cluster machines, t
 ```
 stage_3/
 ├── pom.xml                  Parent Maven project (Java 17) with the benchmark and integration profiles
-├── docker-compose.yml       MongoDB 8.3.11 and ActiveMQ 6.2.0
+├── docker-compose.yml       MongoDB 8.3.17 and ActiveMQ 6.2.0
 ├── common/                  Shared code: config, datalake, events and broker client, HTTP, JSON, model, tokenizer
 ├── feeder/                  Command-line tool that publishes BookRequested and IndexRebuildRequested
 ├── ingestion-service/       api, events, source (Gutenberg download and split), storage (datalake locator)
@@ -188,7 +188,7 @@ Runnable requests for every endpoint are in [`api/requests/`](api/requests).
 |---|---|---|
 | JDK | Building and running everything | 17 or newer (built and measured with 25) |
 | Maven | Build | 3.9 (the one bundled with IntelliJ IDEA works) |
-| MongoDB | Index and metadata, on `localhost:27017` | 8.3.11 |
+| MongoDB | Index and metadata, on `localhost:27017` | 8.3.17 (8.3.11 does not start on Linux kernel 6.19 and newer) |
 | ActiveMQ Classic | Events, on `localhost:61616` | 6.2.0 |
 | Docker Desktop | Optional way to start MongoDB and ActiveMQ | Docker Engine 29.9 |
 | Bash | Scripts (Git Bash on Windows) | - |
@@ -205,7 +205,7 @@ With [Docker Desktop](https://www.docker.com/products/docker-desktop/) running, 
 docker compose up -d
 ```
 
-This starts MongoDB 8.3.11 and ActiveMQ 6.2.0. Stop them with `docker compose down`. Data is kept in Docker volumes between runs; `docker compose down -v` deletes it. The ActiveMQ web console is at `http://localhost:8161` (user `admin`, password `admin`).
+This starts MongoDB 8.3.17 and ActiveMQ 6.2.0. Stop them with `docker compose down`. Data is kept in Docker volumes between runs; `docker compose down -v` deletes it. The ActiveMQ web console is at `http://localhost:8161` (user `admin`, password `admin`).
 
 ### MongoDB as a replica set
 
