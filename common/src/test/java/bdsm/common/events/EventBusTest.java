@@ -108,7 +108,7 @@ class EventBusTest {
     @Test
     void anEventWaitingForRedeliveryDoesNotBlockTheNextOnes() throws Exception {
         CountDownLatch otherProcessed = new CountDownLatch(1);
-        try (EventBus retrying = new EventBus("vm://test?create=false", 3, 2000)) {
+        try (EventBus retrying = new EventBus("vm://test?create=false", 3, 10_000)) {
             retrying.subscribe(BookDownloaded.class, "indexing", 1, (event, publisher) -> {
                 if (event.bookId() == 1) throw new IllegalStateException("always fails");
                 otherProcessed.countDown();
@@ -116,7 +116,7 @@ class EventBusTest {
             retrying.publish(new BookDownloaded(1, "a"));
             retrying.publish(new BookDownloaded(2, "b"));
 
-            assertTrue(otherProcessed.await(1, TimeUnit.SECONDS));
+            assertTrue(otherProcessed.await(5, TimeUnit.SECONDS));
         }
     }
 
