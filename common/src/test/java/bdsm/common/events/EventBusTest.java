@@ -93,9 +93,9 @@ class EventBusTest {
                 attempts.add(System.nanoTime());
                 throw new IllegalStateException("always fails");
             });
-            retrying.publish(new BookDownloaded(1, "20261029/10"));
+            retrying.publish(new BookDownloaded(1, "20261029/10", "pc1"));
 
-            assertEquals("{\"book_id\":1,\"path\":\"20261029/10\"}", receiveFromDeadLetterQueue());
+            assertEquals("{\"book_id\":1,\"path\":\"20261029/10\",\"node\":\"pc1\"}", receiveFromDeadLetterQueue());
         }
         assertEquals(4, attempts.size());
         for (int retry = 1; retry < attempts.size(); retry++) {

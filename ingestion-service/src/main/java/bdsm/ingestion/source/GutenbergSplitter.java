@@ -37,11 +37,11 @@ public final class GutenbergSplitter {
         return Optional.of(new Book(bookId, header, body));
     }
 
-    private static String extractBookText(String text, Matcher start, Matcher end) {
-        return text.substring(start.end(), end.start()).strip();
-    }
-
     private static String extractMetadata(String text, Matcher start) {
         return text.substring(0, start.start()).strip();
+    }
+
+    private static String extractBookText(String text, Matcher start, Matcher end) {
+        return text.substring(start.end(), end.start()).strip();
     }
 }

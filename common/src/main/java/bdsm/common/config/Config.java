@@ -1,11 +1,14 @@
 package bdsm.common.config;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.file.Path;
 
 public final class Config {
 
-    private Config() {
-    }
+    private static final String HOSTNAME = hostname();
+
+    private Config() {}
 
     public static String get(String name, String defaultValue) {
         String value = System.getProperty(name, System.getenv(name));
@@ -24,5 +27,17 @@ public final class Config {
 
     public static Path getPath(String name, String defaultValue) {
         return Path.of(get(name, defaultValue));
+    }
+
+    public static String nodeId() {
+        return get("NODE_ID", HOSTNAME);
+    }
+
+    private static String hostname() {
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        } catch (UnknownHostException e) {
+            return "unknown";
+        }
     }
 }

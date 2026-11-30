@@ -1,7 +1,7 @@
 asyncapi: 2.6.0
 info:
   title: Search Engine Events
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Choreography contract between the services. Every event is published to an ActiveMQ virtual topic
     (VirtualTopic.<Event>). Each consuming service reads its own queue Consumer.<group>.VirtualTopic.<Event>,
@@ -16,8 +16,9 @@ info:
     worker threads of a service share the queue evenly, including replicas that connect after the events were
     published.
 
-    Payloads are JSON text messages with snake_case fields, sent as persistent messages.
-
+    Payloads are JSON text messages with snake_case fields, sent as persistent messages. Every payload carries
+    node, the NODE_ID of the instance that published the event.
+    
     Acknowledgement: consumers use transacted sessions. The message is acknowledged only after the handler
     finishes, together with the events the handler published. If the handler fails, the transaction is rolled
     back: its published events are discarded and the message is redelivered.
@@ -111,27 +112,39 @@ components:
       contentType: application/json
       payload:
         type: object
-        required: [book_id]
+        required: [book_id, node]
         properties:
           book_id: {type: integer, example: 11}
+          node:
+            type: string
+            description: NODE_ID of the feeder that requested the book
+            example: pc4
     BookDownloaded:
       contentType: application/json
       payload:
         type: object
-        required: [book_id, path]
+        required: [book_id, path, node]
         properties:
           book_id: {type: integer, example: 11}
           path:
             type: string
             description: Folder of the book relative to the datalake root (DATALAKE_PATH)
             example: 20261028/10
+          node:
+            type: string
+            description: NODE_ID of the ingestion instance that stored the book
+            example: pc1
     BookIndexed:
       contentType: application/json
       payload:
         type: object
-        required: [book_id]
+        required: [book_id, node]
         properties:
           book_id: {type: integer, example: 11}
+          node:
+            type: string
+            description: NODE_ID of the indexing instance that indexed the book
+            example: pc2
     BookProcessed:
       contentType: application/json
       payload:
@@ -167,3 +180,9 @@ components:
       contentType: application/json
       payload:
         type: object
+        required: [node]
+        properties:
+          node:
+            type: string
+            description: NODE_ID of the feeder that requested the rebuild
+            example: pc4

@@ -1,4 +1,10 @@
 package bdsm.common.events;
 
-public record BookIndexed(int bookId) {
+import bdsm.common.config.Config;
+
+public record BookIndexed(int bookId, String node) {
+
+    public BookIndexed(int bookId) {
+        this(bookId, Config.nodeId());
+    }
 }
