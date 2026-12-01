@@ -7,7 +7,11 @@ import jakarta.jms.Message;
 import jakarta.jms.Session;
 import jakarta.jms.TextMessage;
 import org.apache.activemq.ActiveMQConnectionFactory;
+import org.apache.activemq.RedeliveryPolicy;
+import org.apache.activemq.broker.BrokerPlugin;
 import org.apache.activemq.broker.BrokerService;
+import org.apache.activemq.broker.region.policy.RedeliveryPolicyMap;
+import org.apache.activemq.broker.util.RedeliveryPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +29,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EventBusTest {
 
+    private static final String URL = "vm://test?create=false";
+    private static final int BROKER_REDELIVERIES = 2;
+    private static final long FIRST_REDELIVERY_MS = 2000;
+
     private BrokerService broker;
     private EventBus bus;
 
@@ -34,14 +42,18 @@ class EventBusTest {
         broker.setBrokerName("test");
         broker.setPersistent(false);
         broker.setUseJmx(false);
+        broker.setSchedulerSupport(true);
+        broker.setPlugins(new BrokerPlugin[]{redeliveryPlugin()});
         broker.start();
-        bus = new EventBus("vm://test?create=false", 2, 0);
+        broker.waitUntilStarted();
+        bus = new EventBus(URL);
     }
 
     @AfterEach
     void stopBroker() throws Exception {
         bus.close();
         broker.stop();
+        broker.waitUntilStopped();
     }
 
     @Test
@@ -64,7 +76,7 @@ class EventBusTest {
     }
 
     @Test
-    void aFailedEventIsRedeliveredAndItsPublicationsDiscarded() throws Exception {
+    void aFailedEventIsRedeliveredByTheBrokerAndItsPublicationsDiscarded() throws Exception {
         AtomicInteger attempts = new AtomicInteger();
         CountDownLatch indexed = new CountDownLatch(1);
         List<Integer> published = new CopyOnWriteArrayList<>();
@@ -79,45 +91,44 @@ class EventBusTest {
 
         bus.publish(new BookDownloaded(7, "datalake/20261028/10"));
 
-        assertTrue(indexed.await(5, TimeUnit.SECONDS));
+        assertTrue(indexed.await(FIRST_REDELIVERY_MS + 5000, TimeUnit.MILLISECONDS));
         Thread.sleep(300);
         assertEquals(2, attempts.get());
         assertEquals(List.of(7), published);
     }
 
     @Test
-    void retriesWithDoublingDelaysAndThenMovesTheEventToTheDeadLetterQueue() throws Exception {
+    void theBrokerRetriesWithDoublingDelaysAndThenMovesTheEventToTheDeadLetterQueue() throws Exception {
         List<Long> attempts = new CopyOnWriteArrayList<>();
-        try (EventBus retrying = new EventBus("vm://test?create=false", 3, 100)) {
-            retrying.subscribe(BookDownloaded.class, "indexing", 1, (event, publisher) -> {
-                attempts.add(System.nanoTime());
-                throw new IllegalStateException("always fails");
-            });
-            retrying.publish(new BookDownloaded(1, "20261029/10", "pc1"));
+        bus.subscribe(BookDownloaded.class, "indexing", 1, (event, publisher) -> {
+            attempts.add(System.nanoTime());
+            throw new IllegalStateException("always fails");
+        });
 
-            assertEquals("{\"book_id\":1,\"path\":\"20261029/10\",\"node\":\"pc1\"}", receiveFromDeadLetterQueue());
-        }
-        assertEquals(4, attempts.size());
+        bus.publish(new BookDownloaded(1, "20261029/10", "pc1"));
+
+        assertEquals("{\"book_id\":1,\"path\":\"20261029/10\",\"node\":\"pc1\"}", receiveFromDeadLetterQueue(15_000));
+        assertEquals(1 + BROKER_REDELIVERIES, attempts.size());
         for (int retry = 1; retry < attempts.size(); retry++) {
             long gapMs = (attempts.get(retry) - attempts.get(retry - 1)) / 1_000_000;
-            long expectedMs = 100L << (retry - 1);
-            assertTrue(gapMs >= expectedMs - 20 && gapMs < expectedMs * 2, "retry " + retry + " after " + gapMs + " ms");
+            long expectedMs = FIRST_REDELIVERY_MS << (retry - 1);
+            assertTrue(gapMs >= expectedMs - 50 && gapMs < expectedMs + 1500, "retry " + retry + " after " + gapMs + " ms");
         }
     }
 
     @Test
-    void anEventWaitingForRedeliveryDoesNotBlockTheNextOnes() throws Exception {
-        CountDownLatch otherProcessed = new CountDownLatch(1);
-        try (EventBus retrying = new EventBus("vm://test?create=false", 3, 10_000)) {
-            retrying.subscribe(BookDownloaded.class, "indexing", 1, (event, publisher) -> {
-                if (event.bookId() == 1) throw new IllegalStateException("always fails");
-                otherProcessed.countDown();
-            });
-            retrying.publish(new BookDownloaded(1, "a"));
-            retrying.publish(new BookDownloaded(2, "b"));
+    void eventsWaitingForRedeliveryDoNotBlockTheNextOnes() throws Exception {
+        CountDownLatch goodProcessed = new CountDownLatch(1);
+        bus.subscribe(BookDownloaded.class, "indexing", 1, (event, publisher) -> {
+            if (event.bookId() < 0) throw new IllegalStateException("always fails");
+            goodProcessed.countDown();
+        });
 
-            assertTrue(otherProcessed.await(5, TimeUnit.SECONDS));
-        }
+        bus.publish(new BookDownloaded(-1, "a"));
+        bus.publish(new BookDownloaded(-2, "b"));
+        bus.publish(new BookDownloaded(1, "c"));
+
+        assertTrue(goodProcessed.await(FIRST_REDELIVERY_MS / 2, TimeUnit.MILLISECONDS));
     }
 
     @Test
@@ -131,7 +142,7 @@ class EventBusTest {
         });
         for (int book = 0; book < events; book++) bus.publish(new BookDownloaded(book, "p"));
         Thread.sleep(100);
-        try (EventBus replica = new EventBus("vm://test?create=false", 2, 0)) {
+        try (EventBus replica = new EventBus(URL)) {
             replica.subscribe(BookDownloaded.class, "indexing", 1, (event, publisher) -> {
                 Thread.sleep(50);
                 late.incrementAndGet();
@@ -171,12 +182,28 @@ class EventBusTest {
                 + "\"author\":\"Lewis Carroll\",\"language\":\"en\"},\"terms\":[\"alice\"]}", Json.GSON.toJson(book));
     }
 
-    private static String receiveFromDeadLetterQueue() throws Exception {
-        Connection connection = new ActiveMQConnectionFactory("vm://test?create=false").createConnection();
+    private static RedeliveryPlugin redeliveryPlugin() {
+        RedeliveryPolicy policy = new RedeliveryPolicy();
+        policy.setMaximumRedeliveries(BROKER_REDELIVERIES);
+        policy.setInitialRedeliveryDelay(FIRST_REDELIVERY_MS);
+        policy.setRedeliveryDelay(FIRST_REDELIVERY_MS);
+        policy.setUseExponentialBackOff(true);
+        policy.setBackOffMultiplier(2);
+        RedeliveryPolicyMap policies = new RedeliveryPolicyMap();
+        policies.setDefaultEntry(policy);
+        RedeliveryPlugin plugin = new RedeliveryPlugin();
+        plugin.setRedeliveryPolicyMap(policies);
+        plugin.setFallbackToDeadLetter(true);
+        plugin.setSendToDlqIfMaxRetriesExceeded(true);
+        return plugin;
+    }
+
+    private static String receiveFromDeadLetterQueue(long timeoutMs) throws Exception {
+        Connection connection = new ActiveMQConnectionFactory(URL).createConnection();
         try {
             connection.start();
             Session session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
-            Message message = session.createConsumer(session.createQueue("ActiveMQ.DLQ")).receive(5000);
+            Message message = session.createConsumer(session.createQueue("ActiveMQ.DLQ")).receive(timeoutMs);
             return message == null ? null : ((TextMessage) message).getText();
         } finally {
             connection.close();

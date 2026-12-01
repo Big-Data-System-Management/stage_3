@@ -7,6 +7,7 @@ import bdsm.common.events.Publisher;
 import bdsm.indexing.application.IndexBook;
 import bdsm.indexing.application.IndexWriter;
 import bdsm.indexing.application.RebuildIndex;
+import bdsm.indexing.application.RebuildNotSupportedException;
 
 import java.util.Locale;
 import java.util.function.Function;
@@ -35,7 +36,13 @@ public class IndexingHandlers {
 
     public void onRebuildRequested(IndexRebuildRequested event, Publisher publisher) throws Exception {
         long start = System.nanoTime();
-        int books = rebuildIndex.execute(writers.apply(publisher));
+        int books;
+        try {
+            books = rebuildIndex.execute(writers.apply(publisher));
+        } catch (RebuildNotSupportedException e) {
+            System.out.println("[Indexing] Rebuild request ignored: " + e.getMessage());
+            return;
+        }
         System.out.printf(Locale.ROOT, "[Indexing] Index rebuilt from %d books in %.1f s%n", books, (System.nanoTime() - start) / 1e9);
     }
 }

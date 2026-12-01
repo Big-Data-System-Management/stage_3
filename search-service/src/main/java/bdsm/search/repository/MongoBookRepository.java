@@ -5,6 +5,7 @@ import bdsm.search.query.BookFilter;
 import com.mongodb.MongoException;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.client.model.Facet;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 
@@ -18,6 +19,13 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
+import static com.mongodb.client.model.Aggregates.count;
+import static com.mongodb.client.model.Aggregates.facet;
+import static com.mongodb.client.model.Aggregates.limit;
+import static com.mongodb.client.model.Aggregates.match;
+import static com.mongodb.client.model.Aggregates.project;
+import static com.mongodb.client.model.Aggregates.skip;
+import static com.mongodb.client.model.Aggregates.sort;
 import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
 import static com.mongodb.client.model.Filters.in;
@@ -31,6 +39,7 @@ public class MongoBookRepository implements BookRepository {
     private static final String BOOKS = "books";
     private static final String INVERTED_INDEX = "inverted_index";
     private static final String PUBLISHED = "published";
+    private static final List<String> BOOK_FIELDS = List.of("title", "author", "language", "year");
     private static final Pattern REGEX_SPECIAL_CHARACTERS = Pattern.compile("[\\\\^$.|?*+()\\[\\]{}]");
 
     private final MongoCollection<Document> books;
@@ -55,15 +64,18 @@ public class MongoBookRepository implements BookRepository {
     @Override
     public BookPage findPublished(Set<Integer> bookIds, BookFilter filter, int offset, int limit) {
         return execute(() -> {
-            Bson query = publishedBooksMatching(bookIds, filter);
-            long total = books.countDocuments(query);
-            if (offset >= total) return new BookPage(total, List.of());
-            List<BookMetadata> page = books.find(query)
-                    .sort(ascending("_id"))
-                    .skip(offset)
-                    .limit(limit)
+            Document result = books.aggregate(List.of(
+                    match(publishedBooksMatching(bookIds, filter)),
+                    sort(ascending("_id")),
+                    facet(
+                            new Facet("total", count("n")),
+                            new Facet("page", skip(offset), limit(limit), project(include(BOOK_FIELDS))))))
+                    .first();
+            List<Document> totals = result.getList("total", Document.class);
+            long total = totals.isEmpty() ? 0 : totals.get(0).get("n", Number.class).longValue();
+            List<BookMetadata> page = result.getList("page", Document.class).stream()
                     .map(MongoBookRepository::toMetadata)
-                    .into(new ArrayList<>());
+                    .toList();
             return new BookPage(total, page);
         });
     }

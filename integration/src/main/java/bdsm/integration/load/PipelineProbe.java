@@ -57,7 +57,7 @@ public final class PipelineProbe {
             destroyQueues(connection);
             List<Session> sessions = new ArrayList<>();
             for (String event : EVENTS) sessions.add(probe.listen(connection, event));
-            try (EventBus bus = new EventBus(brokerUrl, 0, 0)) {
+            try (EventBus bus = new EventBus(brokerUrl)) {
                 for (int book : books) bus.publish(new BookRequested(book));
             }
             System.out.printf("[probe] Requested %d books%n", books.size());
