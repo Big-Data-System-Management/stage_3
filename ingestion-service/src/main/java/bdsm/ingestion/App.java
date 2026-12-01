@@ -2,7 +2,7 @@ package bdsm.ingestion;
 
 import bdsm.common.config.Config;
 import bdsm.common.datalake.Datalake;
-import bdsm.common.datalake.TimeHierarchyDatalake;
+import bdsm.common.datalake.Datalakes;
 import bdsm.common.events.BookRequested;
 import bdsm.common.events.EventBus;
 import bdsm.common.http.ServiceApp;
@@ -25,7 +25,7 @@ public class App {
         String source = Config.get("BOOK_SOURCE", "gutenberg");
         BookSource books = source.equals("gutenberg") ? new GutenbergSource() : new LocalSource(Path.of(source));
 
-        Datalake datalake = new TimeHierarchyDatalake(Config.getPath("DATALAKE_PATH", "datalake"));
+        Datalake datalake = Datalakes.fromConfig();
 
         EventBus events = EventBus.fromConfig();
         events.subscribe(BookRequested.class, "ingestion", workers, new IngestionHandler(datalake, books));

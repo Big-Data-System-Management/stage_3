@@ -2,7 +2,7 @@ package bdsm.indexing;
 
 import bdsm.common.config.Config;
 import bdsm.common.datalake.Datalake;
-import bdsm.common.datalake.TimeHierarchyDatalake;
+import bdsm.common.datalake.Datalakes;
 import bdsm.common.events.BookDownloaded;
 import bdsm.common.events.EventBus;
 import bdsm.common.events.IndexRebuildRequested;
@@ -30,7 +30,7 @@ public class App {
         int threads = Config.getInt("INDEXING_HTTP_THREADS", 8);
         int workers = Config.getInt("INDEXING_WORKERS", 2);
         String backend = Config.get("INDEX_BACKEND", "mongo");
-        Datalake books = new TimeHierarchyDatalake(Config.getPath("DATALAKE_PATH", "datalake"));
+        Datalake books = Datalakes.fromConfig();
         IndexBook indexBook = new IndexBook(books, new Tokenizer());
         RebuildIndex rebuildIndex = new RebuildIndex(books, indexBook);
 
