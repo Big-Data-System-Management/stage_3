@@ -172,14 +172,19 @@ Consumed by the services, through the broker. Contract: [`api/events.yaml`](api/
 
 ### Operational
 
-Consumed by operators and scripts. Contracts: [`api/ingestion.yaml`](api/ingestion.yaml), [`api/indexing.yaml`](api/indexing.yaml).
+Consumed by operators, scripts, Consul and the gateway. Contracts: [`api/ingestion.yaml`](api/ingestion.yaml), [`api/indexing.yaml`](api/indexing.yaml), [`api/search.yaml`](api/search.yaml).
 
 | Method and path | Service | Purpose |
 |---|---|---|
-| `GET /status` | every service | Health check: `{"service": "...", "status": "running"}` |
+| `GET /status` | every service | Health check: `{"service": "...", "status": "running"}` as soon as the process runs |
+| `GET /ready` | every service | `200` when the instance can serve requests, `503` otherwise: `{"node": "pc1", "role": "ingestion", "ready": false, "reason": "broker not connected"}` |
 | `GET /ingest/status/{book_id}` | ingestion (7001) | `available` or `missing` in the datalake |
 | `GET /ingest/list` | ingestion (7001) | Identifiers of the books in the datalake |
 | `GET /index/status` | indexing (7002) | Published books, last update and index size |
+
+`/ready` runs the checks of the service in order and answers with the `reason` of the first one that fails. Ingestion and indexing check that the broker is connected and that the datalake answers. Search checks that MongoDB answers in the central design, and that the broker is connected and its copy of the index is loaded and caught up in the replicated design; it also returns `books` and, in the replicated design, `last_book`. A check that takes longer than `READY_CHECK_TIMEOUT_MS` counts as failed.
+
+Every response of every service carries the header `X-Node` with the `NODE_ID` of the machine that answered.
 
 Runnable requests for every endpoint are in [`api/requests/`](api/requests).
 
@@ -304,7 +309,9 @@ Settings are read from environment variables or `-D` system properties.
 | `INGESTION_HTTP_THREADS` / `INDEXING_HTTP_THREADS` / `SEARCH_HTTP_THREADS` | 8 / 8 / 32 | HTTP threads of each service |
 | `INGESTION_WORKERS` / `INDEXING_WORKERS` | 1 / 2 | event consumers per process |
 | `BROKER_URL` | `tcp://localhost:61616` | every module that uses the broker; a plain `tcp://host:port` is used as `failover:(tcp://host:port)`, so the services reconnect by themselves after the broker restarts, while a service started without a broker still fails at once |
-| `NODE_ID` | hostname | every module that publishes events; name of the machine, sent as `node` in every event |
+| `ROLE` | service name without `-service` | every service; `role` in `/ready` |
+| `READY_CHECK_TIMEOUT_MS` | 1500 | every service; time each check of `/ready` has to answer before it counts as failed |
+| `NODE_ID` | hostname | every module; name of the machine, sent as `node` in every event and in `/ready`, and as the `X-Node` header of every HTTP response |
 | `INSTANCE_ID` | hostname | every module; name of this replica of a service, for example `pc1-search-2`; must be unique in the cluster |
 | `QUEUE_PREFETCH` | 1 | messages each consumer reserves in advance |
 | `DATALAKE_BACKEND` | `local` | ingestion, indexing: `local` keeps the books in folders under `DATALAKE_PATH`, `s3` keeps them in an S3 bucket shared by every machine |

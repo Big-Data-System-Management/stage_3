@@ -7,6 +7,7 @@ info:
     Neither the front-end nor the other services call it. Every operation is read-only, idempotent and safe to
     retry. Indexing work is triggered by BookDownloaded and IndexRebuildRequested
     events (see events.yaml), not by HTTP, so there are no POST /index/update/{book_id} or POST /index/rebuild.
+    Every response carries the X-Node header with the NODE_ID of the machine that answered.
 servers:
   - url: http://localhost:7002
 tags:
@@ -58,14 +59,53 @@ paths:
       responses:
         '200':
           description: Service is running
+          headers:
+            X-Node: {$ref: '#/components/headers/XNode'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Status'}
               example: {service: indexing-service, status: running}
+  /ready:
+    get:
+      tags: [operational]
+      summary: Readiness check
+      description: >-
+        200 when the instance can serve requests, 503 otherwise, with the reason of the first check that failed.
+        It checks that the broker connection is up and the datalake answers (the folder exists or can be created with the local backend, the bucket exists with s3). Each check has READY_CHECK_TIMEOUT_MS (default 1500 ms) to answer;
+        a check that takes longer counts as failed. Consul, the gateway and the lab scripts poll it every few seconds.
+      responses:
+        '200':
+          description: The instance is ready
+          headers:
+            X-Node: {$ref: '#/components/headers/XNode'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Readiness'}
+              example: {node: pc2, role: indexing, ready: true, reason: ready}
+        '503':
+          description: The instance is not ready yet, or lost a dependency
+          headers:
+            X-Node: {$ref: '#/components/headers/XNode'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Readiness'}
+              example: {node: pc2, role: indexing, ready: false, reason: 'datalake not available: Bucket datalake does not exist at http://10.0.0.1:7070; create it before starting the service'}
 components:
   schemas:
+    Readiness:
+      type: object
+      required: [node, role, ready, reason]
+      properties:
+        node: {type: string, description: NODE_ID of the machine}
+        role: {type: string, description: 'ROLE setting, or the service name without -service', example: indexing}
+        ready: {type: boolean}
+        reason: {type: string, description: 'ready, or why the instance is not ready', example: broker not connected}
     Status:
       type: object
       properties:
         service: {type: string}
         status: {type: string, example: running}
+  headers:
+    XNode:
+      description: NODE_ID of the machine that answered; every response carries it
+      schema: {type: string, example: pc1}
