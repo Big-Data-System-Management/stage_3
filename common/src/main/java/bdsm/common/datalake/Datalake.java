@@ -15,4 +15,6 @@ public interface Datalake {
     Book read(String location, int bookId) throws IOException;
 
     SortedMap<Integer, String> locations() throws IOException;
+
+    void checkAvailable() throws IOException;
 }

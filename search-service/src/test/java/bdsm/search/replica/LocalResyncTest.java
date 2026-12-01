@@ -1,6 +1,6 @@
 package bdsm.search.replica;
 
-import bdsm.search.readiness.Readiness;
+import bdsm.common.readiness.Readiness;
 import bdsm.search.repository.InMemoryIndex;
 import bdsm.search.repository.IndexSnapshot;
 import org.junit.jupiter.api.Test;
@@ -30,13 +30,13 @@ class LocalResyncTest {
     void aNewClusterWithoutSnapshotsBecomesReadyAlthoughIndexingCannotResyncYet() throws Exception {
         replica.subscribed();
         replica.tick();
-        assertEquals(new Readiness(false, "resynchronizing with indexing", 0, null), replica.check());
+        assertEquals(Readiness.of(false, "resynchronizing with indexing").with("books", 0), replica.check());
 
         resync.completeIfRequested(replica);
         replica.tick();
         replica.tick();
 
-        assertEquals(new Readiness(true, "ready", 0, null), replica.check());
+        assertEquals(Readiness.of(true, "ready").with("books", 0), replica.check());
     }
 
     @Test
@@ -49,6 +49,6 @@ class LocalResyncTest {
         replica.tick();
         replica.tick();
 
-        assertEquals(new Readiness(true, "ready", 0, null), replica.check());
+        assertEquals(Readiness.of(true, "ready").with("books", 0), replica.check());
     }
 }

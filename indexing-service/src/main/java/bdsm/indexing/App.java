@@ -10,6 +10,8 @@ import bdsm.common.events.IndexResyncRequested;
 import bdsm.common.events.Publisher;
 import bdsm.common.http.ApiError;
 import bdsm.common.http.ServiceApp;
+import bdsm.common.readiness.BrokerReadinessCheck;
+import bdsm.common.readiness.DatalakeReadinessCheck;
 import bdsm.common.text.Tokenizer;
 import bdsm.indexing.api.IndexingController;
 import bdsm.indexing.application.IndexBook;
@@ -37,8 +39,10 @@ public class App {
         IndexBook indexBook = new IndexBook(books, new Tokenizer());
         RebuildIndex rebuildIndex = new RebuildIndex(books, indexBook);
 
-        Javalin app = ServiceApp.create("indexing-service", threads);
-        List<AutoCloseable> resources = new ArrayList<>();
+        EventBus events = EventBus.fromConfig();
+        List<AutoCloseable> resources = new ArrayList<>(List.of(events));
+        Javalin app = ServiceApp.create("indexing-service", threads,
+                List.of(new BrokerReadinessCheck(events::isConnected), new DatalakeReadinessCheck(books)));
         Function<Publisher, IndexWriter> writers = switch (backend) {
             case "mongo" -> mongoWriters(app, resources);
             case "memory" -> eventWriters(app);
@@ -46,8 +50,6 @@ public class App {
         };
 
         IndexingHandlers handlers = new IndexingHandlers(indexBook, rebuildIndex, writers);
-        EventBus events = EventBus.fromConfig();
-        resources.add(0, events);
         events.subscribe(BookDownloaded.class, "indexing", workers, handlers::onBookDownloaded);
         events.subscribe(IndexRebuildRequested.class, "indexing", 1, handlers::onRebuildRequested);
         if (backend.equals("memory")) {

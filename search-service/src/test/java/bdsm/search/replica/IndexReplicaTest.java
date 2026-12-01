@@ -2,7 +2,7 @@ package bdsm.search.replica;
 
 import bdsm.common.events.BookProcessed;
 import bdsm.common.model.BookMetadata;
-import bdsm.search.readiness.Readiness;
+import bdsm.common.readiness.Readiness;
 import bdsm.search.repository.InMemoryIndex;
 import bdsm.search.repository.IndexSnapshot;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,7 +63,7 @@ class IndexReplicaTest {
         replica.resyncCompleted(List.of("pc1-search-2", "pc1-search-1"));
         replica.tick();
         replica.tick();
-        assertEquals(new Readiness(true, "ready", 0, null), replica.check());
+        assertEquals(Readiness.of(true, "ready").with("books", 0), replica.check());
     }
 
     @Test
@@ -74,11 +74,11 @@ class IndexReplicaTest {
         brokerDown.set(true);
 
         assertThrows(IllegalStateException.class, replica::tick);
-        assertEquals(new Readiness(false, "waiting for a snapshot newer than the queue", 0, null), replica.check());
+        assertEquals(Readiness.of(false, "waiting for a snapshot newer than the queue").with("books", 0), replica.check());
 
         brokerDown.set(false);
         replica.tick();
-        assertEquals(new Readiness(false, "resynchronizing with indexing", 1, 11), replica.check());
+        assertEquals(Readiness.of(false, "resynchronizing with indexing").with("books", 1).with("last_book", 11), replica.check());
         assertEquals(List.of("pc1-search-1"), resyncRequests);
     }
 
@@ -108,7 +108,7 @@ class IndexReplicaTest {
         replica.tick();
 
         assertEquals(List.of("pc1-search-1"), resyncRequests);
-        assertEquals(new Readiness(false, "resynchronizing with indexing", 0, null), replica.check());
+        assertEquals(Readiness.of(false, "resynchronizing with indexing").with("books", 0), replica.check());
     }
 
     @Test
@@ -119,14 +119,14 @@ class IndexReplicaTest {
 
         replica.resyncCompleted(List.of("pc1-search-1"));
         replica.tick();
-        assertEquals(new Readiness(false, "catching up with the queue", 0, null), replica.check());
+        assertEquals(Readiness.of(false, "catching up with the queue").with("books", 0), replica.check());
 
         queueEmpty.set(true);
         replica.tick();
-        assertEquals(new Readiness(false, "catching up with the queue", 0, null), replica.check());
+        assertEquals(Readiness.of(false, "catching up with the queue").with("books", 0), replica.check());
 
         replica.tick();
-        assertEquals(new Readiness(true, "ready", 0, null), replica.check());
+        assertEquals(Readiness.of(true, "ready").with("books", 0), replica.check());
     }
 
     @Test
@@ -210,7 +210,7 @@ class IndexReplicaTest {
 
         clock.addAndGet(1);
         replica.tick();
-        assertEquals(new Readiness(false, "resynchronizing with indexing", 1, 11), replica.check());
+        assertEquals(Readiness.of(false, "resynchronizing with indexing").with("books", 1).with("last_book", 11), replica.check());
         assertEquals(List.of("pc1-search-1"), resyncRequests);
     }
 
@@ -221,7 +221,7 @@ class IndexReplicaTest {
 
         replica.tick();
 
-        assertEquals(new Readiness(false, "waiting for a snapshot newer than the queue", 0, null), replica.check());
+        assertEquals(Readiness.of(false, "waiting for a snapshot newer than the queue").with("books", 0), replica.check());
     }
 
     @Test
@@ -245,7 +245,7 @@ class IndexReplicaTest {
         replica.tick();
         replica.tick();
 
-        assertEquals(new Readiness(true, "ready", 3, 1524), replica.check());
+        assertEquals(Readiness.of(true, "ready").with("books", 3).with("last_book", 1524), replica.check());
         assertEquals(Map.of("alice", Set.of(11)), index.findPostings(Set.of("alice")));
         assertEquals(List.of(), resyncRequests);
     }

@@ -11,14 +11,19 @@ import jakarta.jms.MessageProducer;
 import jakarta.jms.QueueBrowser;
 import jakarta.jms.Session;
 import jakarta.jms.TextMessage;
+import org.apache.activemq.ActiveMQConnection;
 import org.apache.activemq.ActiveMQConnectionFactory;
 import org.apache.activemq.ActiveMQMessageConsumer;
 import org.apache.activemq.RedeliveryPolicy;
+import org.apache.activemq.transport.TransportListener;
+
+import java.io.IOException;
 
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class EventBus implements Publisher, AutoCloseable {
@@ -27,7 +32,8 @@ public class EventBus implements Publisher, AutoCloseable {
     private static final int DEFAULT_QUEUE_PREFETCH = 1;
     private static final int STARTUP_CONNECT_ATTEMPTS = 5;
 
-    private final Connection connection;
+    private final ActiveMQConnection connection;
+    private final AtomicBoolean connected = new AtomicBoolean(false);
     private final Session publishSession;
     private final MessageProducer producer;
     private final Map<String, List<ActiveMQMessageConsumer>> consumersByQueue = new ConcurrentHashMap<>();
@@ -47,10 +53,12 @@ public class EventBus implements Publisher, AutoCloseable {
         policy.setRedeliveryDelay(0);
         policy.setUseExponentialBackOff(false);
         factory.setNonBlockingRedelivery(true);
-        connection = factory.createConnection();
+        connection = (ActiveMQConnection) factory.createConnection();
+        connection.addTransportListener(new ConnectionState(connected));
         connection.start();
         publishSession = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
         producer = createProducer(publishSession);
+        connected.set(true);
     }
 
     static String reconnecting(String brokerUrl) {
@@ -62,6 +70,10 @@ public class EventBus implements Publisher, AutoCloseable {
         return new EventBus(
                 Config.get("BROKER_URL", "tcp://localhost:61616"),
                 Config.getInt("QUEUE_PREFETCH", DEFAULT_QUEUE_PREFETCH));
+    }
+
+    public boolean isConnected() {
+        return connected.get() && !connection.isClosed() && !connection.isTransportFailed();
     }
 
     @Override
@@ -121,6 +133,28 @@ public class EventBus implements Publisher, AutoCloseable {
             connection.close();
         } catch (JMSException e) {
             System.err.println("[Events] Error closing the broker connection: " + e.getMessage());
+        }
+    }
+
+    private record ConnectionState(AtomicBoolean connected) implements TransportListener {
+
+        @Override
+        public void onCommand(Object command) {
+        }
+
+        @Override
+        public void onException(IOException error) {
+            connected.set(false);
+        }
+
+        @Override
+        public void transportInterupted() {
+            connected.set(false);
+        }
+
+        @Override
+        public void transportResumed() {
+            connected.set(true);
         }
     }
 
