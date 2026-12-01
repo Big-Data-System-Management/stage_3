@@ -94,7 +94,7 @@ public final class ClusterLoad {
             long sent = System.nanoTime();
             Response response = send(target + "/search?" + query);
             long received = System.nanoTime();
-            if (sent < measureFrom || received > stopAt) continue;
+            if (sent < measureFrom) continue;
             long sentMs = epochAtStart + (sent - start) / NANOS_PER_MS;
             rows.add(String.join(",", runId, node, String.valueOf(user), String.valueOf(sentMs),
                     String.valueOf((received - sent) / 1000), String.valueOf(response.status()), target,
