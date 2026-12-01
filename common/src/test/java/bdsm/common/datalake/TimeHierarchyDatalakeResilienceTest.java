@@ -1,6 +1,5 @@
-package bdsm.ingestion.storage;
+package bdsm.common.datalake;
 
-import bdsm.common.datalake.TimeHierarchyDatalake;
 import bdsm.common.model.Book;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,16 +19,20 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class TimeHierarchyBookLocatorResilienceTest {
+class TimeHierarchyDatalakeResilienceTest {
 
     @TempDir
     Path root;
 
-    private Path writeBook(String day, String hour, int id) throws IOException {
+    private String writeBook(String day, String hour, int id) throws IOException {
         Path directory = Files.createDirectories(root.resolve(day).resolve(hour));
         Files.writeString(directory.resolve(id + ".header.txt"), "Title: X");
         Files.writeString(directory.resolve(id + ".body.txt"), "text");
-        return directory;
+        return day + "/" + hour;
+    }
+
+    private static List<Integer> ids(TimeHierarchyDatalake datalake) throws IOException {
+        return List.copyOf(datalake.locations().keySet());
     }
 
     @Test
@@ -40,10 +43,10 @@ class TimeHierarchyBookLocatorResilienceTest {
         Files.writeString(directory.resolve("abc.body.txt"), "text");
         Files.writeString(directory.resolve("abc.header.txt"), "Title: X");
         Files.writeString(directory.resolve("notes.txt"), "text");
-        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
+        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(root);
 
-        assertTrue(locator.list().isEmpty());
-        assertTrue(locator.find(7).isEmpty());
+        assertTrue(datalake.locations().isEmpty());
+        assertTrue(datalake.locate(7).isEmpty());
     }
 
     @Test
@@ -54,73 +57,73 @@ class TimeHierarchyBookLocatorResilienceTest {
         Collections.shuffle(shuffled, new java.util.Random(42));
         int position = 0;
         for (int id : shuffled) writeBook("202610" + String.format("%02d", 1 + position / 30 % 28), String.format("%02d", position % 24), id);
-        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
+        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(root);
 
-        assertEquals(ids, locator.list());
-        for (int id : ids) assertTrue(locator.find(id).isPresent(), "book " + id);
+        assertEquals(ids, ids(datalake));
+        for (int id : ids) assertTrue(datalake.locate(id).isPresent(), "book " + id);
     }
 
     @Test
     void supportsTheLargestBookId() throws Exception {
-        Path directory = writeBook("20261028", "10", Integer.MAX_VALUE);
-        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
+        String location = writeBook("20261028", "10", Integer.MAX_VALUE);
+        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(root);
 
-        assertEquals(directory, locator.find(Integer.MAX_VALUE).orElseThrow());
+        assertEquals(location, datalake.locate(Integer.MAX_VALUE).orElseThrow());
     }
 
     @Test
     void aBookPresentInTwoFoldersIsListedOnce() throws Exception {
         writeBook("20261028", "10", 5);
         writeBook("20261028", "11", 5);
-        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
+        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(root);
 
-        assertEquals(List.of(5), locator.list());
-        assertTrue(locator.find(5).isPresent());
+        assertEquals(List.of(5), ids(datalake));
+        assertTrue(datalake.locate(5).isPresent());
     }
 
     @Test
     void findsABookThatWasDeletedAndStoredAgainInANewFolder() throws Exception {
-        Path first = writeBook("20261028", "10", 6);
-        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
-        assertEquals(first, locator.find(6).orElseThrow());
+        String first = writeBook("20261028", "10", 6);
+        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(root);
+        assertEquals(first, datalake.locate(6).orElseThrow());
 
-        Files.delete(first.resolve("6.header.txt"));
-        Files.delete(first.resolve("6.body.txt"));
-        Path second = writeBook("20261028", "11", 6);
+        Files.delete(root.resolve(first).resolve("6.header.txt"));
+        Files.delete(root.resolve(first).resolve("6.body.txt"));
+        String second = writeBook("20261028", "11", 6);
 
-        assertEquals(second, locator.find(6).orElseThrow());
-        assertEquals(List.of(6), locator.list());
+        assertEquals(second, datalake.locate(6).orElseThrow());
+        assertEquals(List.of(6), ids(datalake));
     }
 
     @Test
-    void relativeUsesForwardSlashesAndTheTimeHierarchy() throws Exception {
-        Path directory = new TimeHierarchyDatalake(root).store(new Book(9, "h", "b"));
-        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
+    void locationsUseForwardSlashesAndTheTimeHierarchy() throws Exception {
+        String stored = new TimeHierarchyDatalake(root).store(new Book(9, "h", "b"));
+        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(root);
 
-        String relative = locator.relative(locator.find(9).orElseThrow());
+        String location = datalake.locate(9).orElseThrow();
 
-        assertTrue(relative.matches("\\d{8}/\\d{2}"), relative);
-        assertEquals(directory, root.resolve(relative));
+        assertTrue(location.matches("\\d{8}/\\d{2}"), location);
+        assertEquals(stored, location);
     }
 
     @Test
     void readersKeepWorkingWhileBooksAreBeingStored() throws Exception {
-        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(root);
-        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
+        TimeHierarchyDatalake writer = new TimeHierarchyDatalake(root);
+        TimeHierarchyDatalake observer = new TimeHierarchyDatalake(root);
         ExecutorService pool = Executors.newFixedThreadPool(4);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<?>> tasks = new ArrayList<>();
         tasks.add(pool.submit(() -> {
             start.await();
-            for (int id = 1; id <= 60; id++) datalake.store(new Book(id, "h", "b"));
+            for (int id = 1; id <= 60; id++) writer.store(new Book(id, "h", "b"));
             return null;
         }));
         for (int reader = 0; reader < 3; reader++) {
             tasks.add(pool.submit(() -> {
                 start.await();
                 for (int i = 0; i < 200; i++) {
-                    locator.find(1 + i % 60);
-                    locator.list();
+                    observer.locate(1 + i % 60);
+                    observer.locations();
                 }
                 return null;
             }));
@@ -131,6 +134,6 @@ class TimeHierarchyBookLocatorResilienceTest {
 
         List<Integer> expected = new ArrayList<>();
         for (int id = 1; id <= 60; id++) expected.add(id);
-        assertEquals(expected, locator.list());
+        assertEquals(expected, ids(observer));
     }
 }

@@ -47,7 +47,7 @@ channels:
       A book should be ingested. Producer: feeder. Consumer group: ingestion (queue Consumer.ingestion.VirtualTopic.BookRequested).
       Duplicates: a book already stored in the datalake is not downloaded again; BookDownloaded is published again.
       Two replicas may still store the same book at the same time: each file is replaced atomically, and the
-      book locator keeps one copy if they end up in different folders.
+      datalake keeps one copy if they end up in different folders.
       Failures: a book that does not exist in the source or has no Project Gutenberg markers is logged and
       acknowledged, without retries or events. Any other error (network, other HTTP codes, disk) rolls the event back
       and it is redelivered.
@@ -166,7 +166,7 @@ components:
           book_id: {type: integer, example: 11}
           path:
             type: string
-            description: Folder of the book relative to the datalake root (DATALAKE_PATH)
+            description: "location of the book in the datalake: a folder relative to DATALAKE_PATH with the local backend, a key prefix with s3"
             example: 20261028/10
           node:
             type: string
@@ -252,4 +252,3 @@ components:
             description: INSTANCE_ID of every search instance whose request this resync answers
             items: {type: string}
             example: [pc5-search-1]
-            example: pc4

@@ -185,6 +185,16 @@ class EventBusTest {
     }
 
     @Test
+    void theResyncEventsAreSentAsSnakeCaseJson() {
+        assertEquals("{\"node\":\"pc1\",\"instance\":\"pc1-search-2\"}",
+                Json.GSON.toJson(new IndexResyncRequested("pc1", "pc1-search-2")));
+        assertEquals("{\"node\":\"pc2\",\"instances\":[\"pc1-search-2\",\"pc3-search-1\"]}",
+                Json.GSON.toJson(new IndexResyncCompleted("pc2", List.of("pc1-search-2", "pc3-search-1"))));
+        assertEquals(new IndexResyncCompleted("pc2", List.of("pc1-search-2")),
+                Json.GSON.fromJson("{\"node\":\"pc2\",\"instances\":[\"pc1-search-2\"]}", IndexResyncCompleted.class));
+    }
+
+    @Test
     @Timeout(30)
     void aQueueIsNotEmptyWhileAnEventIsBeingHandled() throws Exception {
         CountDownLatch handling = new CountDownLatch(1);
@@ -239,16 +249,6 @@ class EventBusTest {
             Thread.sleep(20);
         }
         return condition.holds();
-    }
-
-    @Test
-    void theResyncEventsAreSentAsSnakeCaseJson() {
-        assertEquals("{\"node\":\"pc1\",\"instance\":\"pc1-search-2\"}",
-                Json.GSON.toJson(new IndexResyncRequested("pc1", "pc1-search-2")));
-        assertEquals("{\"node\":\"pc2\",\"instances\":[\"pc1-search-2\",\"pc3-search-1\"]}",
-                Json.GSON.toJson(new IndexResyncCompleted("pc2", List.of("pc1-search-2", "pc3-search-1"))));
-        assertEquals(new IndexResyncCompleted("pc2", List.of("pc1-search-2")),
-                Json.GSON.fromJson("{\"node\":\"pc2\",\"instances\":[\"pc1-search-2\"]}", IndexResyncCompleted.class));
     }
 
     private static RedeliveryPlugin redeliveryPlugin() {

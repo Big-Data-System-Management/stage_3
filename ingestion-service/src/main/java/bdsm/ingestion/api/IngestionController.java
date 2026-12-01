@@ -1,6 +1,6 @@
 package bdsm.ingestion.api;
 
-import bdsm.ingestion.storage.BookLocator;
+import bdsm.common.datalake.Datalake;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 
@@ -25,10 +25,10 @@ public class IngestionController {
 
     private static final String ERROR_INVALID_BOOK_ID = "book_id must be a positive integer";
 
-    private final BookLocator locator;
+    private final Datalake datalake;
 
-    public IngestionController(BookLocator locator) {
-        this.locator = locator;
+    public IngestionController(Datalake datalake) {
+        this.datalake = datalake;
     }
 
     public void register(Javalin app) {
@@ -48,13 +48,13 @@ public class IngestionController {
     }
 
     private String getBookStatus(int bookId) throws IOException {
-        return locator.find(bookId).isPresent()
+        return datalake.locate(bookId).isPresent()
                 ? BOOK_STATUS_AVAILABLE
                 : BOOK_STATUS_MISSING;
     }
 
     private void list(Context context) throws IOException {
-        List<Integer> books = locator.list();
+        List<Integer> books = List.copyOf(datalake.locations().keySet());
         setContextResult(context, JSON_KEY_COUNT, books.size(), JSON_KEY_BOOKS, books);
     }
 

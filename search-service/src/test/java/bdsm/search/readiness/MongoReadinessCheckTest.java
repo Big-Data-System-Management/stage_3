@@ -1,6 +1,7 @@
 package bdsm.search.readiness;
 
 import bdsm.common.config.Config;
+import bdsm.common.readiness.Readiness;
 import com.mongodb.MongoException;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
@@ -34,7 +35,7 @@ class MongoReadinessCheckTest {
                         new Document("_id", 12).append("status", "published"),
                         new Document("_id", 13).append("status", "indexing")));
 
-                assertEquals(new Readiness(true, "ready", 2, null), new MongoReadinessCheck(database, TIMEOUT).check());
+                assertEquals(Readiness.ok().with("books", 2L), new MongoReadinessCheck(database, TIMEOUT).check());
             } finally {
                 database.drop();
             }

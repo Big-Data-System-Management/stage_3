@@ -1,50 +1,57 @@
 package bdsm.common.datalake;
 
 import bdsm.common.model.Book;
+import bdsm.common.readiness.DatalakeReadinessCheck;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class TimeHierarchyDatalakeTest {
+class TimeHierarchyDatalakeTest extends DatalakeContractTest {
 
     @TempDir
     Path root;
 
+    @Override
+    protected Datalake open() throws Exception {
+        return new TimeHierarchyDatalake(root);
+    }
+
     @Test
     void storesHeaderAndBodyInADateAndHourFolder() throws Exception {
-        Path directory = new TimeHierarchyDatalake(root).store(new Book(5, "Title: X", "body"));
+        String location = new TimeHierarchyDatalake(root).store(new Book(5, "Title: X", "body"));
 
-        assertEquals(root, directory.getParent().getParent());
+        Path directory = root.resolve(location);
+        assertTrue(location.matches("\\d{8}/\\d{2}"), location);
         assertTrue(Files.exists(directory.resolve("5.header.txt")));
         assertTrue(Files.exists(directory.resolve("5.body.txt")));
     }
 
     @Test
-    void findsBooksStoredByAnotherInstance() throws Exception {
-        new TimeHierarchyDatalake(root).store(new Book(7, "Title: Y", "text"));
+    void aMissingRootFolderIsCreatedAgain() throws Exception {
+        Path folder = root.resolve("lake");
+        Datalake datalake = new TimeHierarchyDatalake(folder);
+        Files.deleteIfExists(folder);
 
-        TimeHierarchyDatalake reopened = new TimeHierarchyDatalake(root);
+        datalake.checkAvailable();
 
-        assertTrue(reopened.exists(7));
-        assertEquals(new Book(7, "Title: Y", "text"), reopened.read(7).orElseThrow());
-        assertFalse(reopened.exists(8));
+        assertTrue(Files.isDirectory(folder));
     }
 
     @Test
-    void scanAddsBooksStoredAfterTheInstanceWasCreated() throws Exception {
-        TimeHierarchyDatalake reader = new TimeHierarchyDatalake(root);
-        new TimeHierarchyDatalake(root).store(new Book(9, "h", "b"));
-        new TimeHierarchyDatalake(root).store(new Book(3, "h", "b"));
+    void aRootThatCannotBeAFolderIsNotReady() throws Exception {
+        Path folder = root.resolve("lake");
+        Datalake datalake = new TimeHierarchyDatalake(folder);
+        Files.deleteIfExists(folder);
+        Files.writeString(folder, "not a folder");
 
-        reader.scan();
+        var readiness = new DatalakeReadinessCheck(datalake).check();
 
-        assertEquals(List.of(3, 9), List.copyOf(reader.bookIds()));
+        assertFalse(readiness.ready());
+        assertTrue(readiness.reason().startsWith("datalake not available: "), readiness.reason());
     }
 }

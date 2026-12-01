@@ -8,10 +8,8 @@ import bdsm.common.events.Publisher;
 import bdsm.common.model.Book;
 import bdsm.ingestion.source.BookSource;
 import bdsm.ingestion.source.GutenbergSplitter;
-import bdsm.ingestion.storage.BookLocator;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.Optional;
 
 public class IngestionHandler implements EventHandler<BookRequested> {
@@ -19,13 +17,11 @@ public class IngestionHandler implements EventHandler<BookRequested> {
     private static final int LOCK_STRIPES = 32;
 
     private final Datalake datalake;
-    private final BookLocator locator;
     private final BookSource source;
     private final Object[] locks = new Object[LOCK_STRIPES];
 
-    public IngestionHandler(Datalake datalake, BookLocator locator, BookSource source) {
+    public IngestionHandler(Datalake datalake, BookSource source) {
         this.datalake = datalake;
-        this.locator = locator;
         this.source = source;
         for (int i = 0; i < LOCK_STRIPES; i++) locks[i] = new Object();
     }
@@ -45,10 +41,10 @@ public class IngestionHandler implements EventHandler<BookRequested> {
     }
 
     private Optional<String> ensureStored(int bookId) throws Exception {
-        Optional<Path> stored = locator.find(bookId);
+        Optional<String> stored = datalake.locate(bookId);
         if (stored.isPresent()) {
             System.out.printf("[Ingestion] Book %d is already stored, skipping the download%n", bookId);
-            return stored.map(locator::relative);
+            return stored;
         }
         return downloadBookAndEnsureStored(bookId);
     }
@@ -64,12 +60,12 @@ public class IngestionHandler implements EventHandler<BookRequested> {
             System.err.printf("[Ingestion] Book %d has no Project Gutenberg markers, it will not be retried%n", bookId);
             return Optional.empty();
         }
-        Optional<Path> stored = locator.find(bookId);
+        Optional<String> stored = datalake.locate(bookId);
         if (stored.isPresent()) {
             System.out.printf("[Ingestion] Book %d was stored by another instance meanwhile%n", bookId);
-            return stored.map(locator::relative);
+            return stored;
         }
-        return Optional.of(locator.relative(datalake.store(book.get())));
+        return Optional.of(datalake.store(book.get()));
     }
 
     private void notifyBookDownloaded(Publisher publisher, int bookId, String path) throws Exception {

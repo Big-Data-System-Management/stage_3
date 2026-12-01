@@ -5,7 +5,7 @@ import bdsm.common.events.EventBus;
 import bdsm.common.events.IndexResyncCompleted;
 import bdsm.common.events.IndexResyncRequested;
 import bdsm.common.model.BookMetadata;
-import bdsm.search.readiness.Readiness;
+import bdsm.common.readiness.Readiness;
 import bdsm.search.replica.IndexReplica;
 import bdsm.search.replica.SnapshotStore;
 import bdsm.search.repository.InMemoryIndex;
@@ -92,7 +92,7 @@ class IndexResyncTest {
 
         assertFalse(becomesReady(2_000));
 
-        assertEquals(new Readiness(false, "resynchronizing with indexing", 1, 11), replica.check());
+        assertEquals(Readiness.of(false, "resynchronizing with indexing").with("books", 1).with("last_book", 11), replica.check());
     }
 
     private interface Recipients {

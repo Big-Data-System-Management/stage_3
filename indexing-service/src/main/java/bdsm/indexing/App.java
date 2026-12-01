@@ -1,7 +1,8 @@
 package bdsm.indexing;
 
 import bdsm.common.config.Config;
-import bdsm.common.datalake.TimeHierarchyDatalake;
+import bdsm.common.datalake.Datalake;
+import bdsm.common.datalake.Datalakes;
 import bdsm.common.events.BookDownloaded;
 import bdsm.common.events.EventBus;
 import bdsm.common.events.IndexRebuildRequested;
@@ -9,14 +10,14 @@ import bdsm.common.events.IndexResyncRequested;
 import bdsm.common.events.Publisher;
 import bdsm.common.http.ApiError;
 import bdsm.common.http.ServiceApp;
+import bdsm.common.readiness.BrokerReadinessCheck;
+import bdsm.common.readiness.DatalakeReadinessCheck;
 import bdsm.common.text.Tokenizer;
 import bdsm.indexing.api.IndexingController;
-import bdsm.indexing.application.BookStore;
 import bdsm.indexing.application.IndexBook;
 import bdsm.indexing.application.IndexWriter;
 import bdsm.indexing.application.RebuildIndex;
 import bdsm.indexing.application.ResyncIndex;
-import bdsm.indexing.datalake.LocalBookStore;
 import bdsm.indexing.events.IndexingHandlers;
 import bdsm.indexing.events.ResyncHandler;
 import bdsm.indexing.index.EventIndexWriter;
@@ -34,12 +35,14 @@ public class App {
         int threads = Config.getInt("INDEXING_HTTP_THREADS", 8);
         int workers = Config.getInt("INDEXING_WORKERS", 2);
         String backend = Config.get("INDEX_BACKEND", "mongo");
-        BookStore books = new LocalBookStore(new TimeHierarchyDatalake(Config.getPath("DATALAKE_PATH", "datalake")));
+        Datalake books = Datalakes.fromConfig();
         IndexBook indexBook = new IndexBook(books, new Tokenizer());
         RebuildIndex rebuildIndex = new RebuildIndex(books, indexBook);
 
-        Javalin app = ServiceApp.create("indexing-service", threads);
-        List<AutoCloseable> resources = new ArrayList<>();
+        EventBus events = EventBus.fromConfig();
+        List<AutoCloseable> resources = new ArrayList<>(List.of(events));
+        Javalin app = ServiceApp.create("indexing-service", threads,
+                List.of(new BrokerReadinessCheck(events::isConnected), new DatalakeReadinessCheck(books)));
         Function<Publisher, IndexWriter> writers = switch (backend) {
             case "mongo" -> mongoWriters(app, resources);
             case "memory" -> eventWriters(app);
@@ -47,8 +50,6 @@ public class App {
         };
 
         IndexingHandlers handlers = new IndexingHandlers(indexBook, rebuildIndex, writers);
-        EventBus events = EventBus.fromConfig();
-        resources.add(0, events);
         events.subscribe(BookDownloaded.class, "indexing", workers, handlers::onBookDownloaded);
         events.subscribe(IndexRebuildRequested.class, "indexing", 1, handlers::onRebuildRequested);
         if (backend.equals("memory")) {

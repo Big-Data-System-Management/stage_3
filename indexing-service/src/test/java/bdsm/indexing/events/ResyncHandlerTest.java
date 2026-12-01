@@ -1,5 +1,6 @@
 package bdsm.indexing.events;
 
+import bdsm.common.datalake.Datalake;
 import bdsm.common.datalake.TimeHierarchyDatalake;
 import bdsm.common.events.BookProcessed;
 import bdsm.common.events.IndexResyncCompleted;
@@ -7,10 +8,8 @@ import bdsm.common.events.IndexResyncRequested;
 import bdsm.common.events.Publisher;
 import bdsm.common.model.Book;
 import bdsm.common.text.Tokenizer;
-import bdsm.indexing.application.BookStore;
 import bdsm.indexing.application.IndexBook;
 import bdsm.indexing.application.ResyncIndex;
-import bdsm.indexing.datalake.LocalBookStore;
 import bdsm.indexing.index.EventIndexWriter;
 import jakarta.jms.JMSException;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +20,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.SortedMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -38,11 +38,11 @@ class ResyncHandlerTest {
 
     private final List<Object> sent = new CopyOnWriteArrayList<>();
     private final List<Object> inTransaction = new ArrayList<>();
-    private BookStore books;
+    private Datalake books;
 
     @BeforeEach
     void setUp() throws Exception {
-        books = new LocalBookStore(new TimeHierarchyDatalake(root));
+        books = new TimeHierarchyDatalake(root);
     }
 
     @Test
@@ -116,7 +116,17 @@ class ResyncHandlerTest {
     @Test
     void aBookThatCannotBeReadIsSkippedAndTheResyncStillCompletes() throws Exception {
         store(new Book(1, "Title: One\n", "first"));
-        BookStore withAMissingBook = new BookStore() {
+        Datalake withAMissingBook = new Datalake() {
+            @Override
+            public String store(Book book) throws IOException {
+                return books.store(book);
+            }
+
+            @Override
+            public Optional<String> locate(int bookId) throws IOException {
+                return books.locate(bookId);
+            }
+
             @Override
             public Book read(String location, int bookId) throws IOException {
                 return books.read(location, bookId);
@@ -127,6 +137,11 @@ class ResyncHandlerTest {
                 SortedMap<Integer, String> locations = books.locations();
                 locations.put(99, MISSING_LOCATION);
                 return locations;
+            }
+
+            @Override
+            public void checkAvailable() throws IOException {
+                books.checkAvailable();
             }
         };
         ResyncHandler handler = handler(withAMissingBook, sent::add);
@@ -177,7 +192,7 @@ class ResyncHandlerTest {
         return new IndexResyncRequested("pc1", instance);
     }
 
-    private static ResyncHandler handler(BookStore store, Publisher direct) {
+    private static ResyncHandler handler(Datalake store, Publisher direct) {
         Publisher completions = event -> direct.publish(new IndexResyncCompleted("pc2", ((IndexResyncCompleted) event).instances()));
         return new ResyncHandler(new ResyncIndex(store, new IndexBook(store, new Tokenizer())),
                 new EventIndexWriter(direct, "pc2"), completions, 0);
@@ -192,6 +207,6 @@ class ResyncHandlerTest {
     }
 
     private void store(Book book) throws Exception {
-        new TimeHierarchyDatalake(root).store(book);
+        books.store(book);
     }
 }

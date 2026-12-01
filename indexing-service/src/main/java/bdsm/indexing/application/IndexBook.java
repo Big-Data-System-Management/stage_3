@@ -1,5 +1,6 @@
 package bdsm.indexing.application;
 
+import bdsm.common.datalake.Datalake;
 import bdsm.common.model.Book;
 import bdsm.common.text.Tokenizer;
 import bdsm.indexing.metadata.MetadataExtractor;
@@ -9,10 +10,10 @@ import java.util.HashSet;
 
 public class IndexBook {
 
-    private final BookStore books;
+    private final Datalake books;
     private final Tokenizer tokenizer;
 
-    public IndexBook(BookStore books, Tokenizer tokenizer) {
+    public IndexBook(Datalake books, Tokenizer tokenizer) {
         this.books = books;
         this.tokenizer = tokenizer;
     }

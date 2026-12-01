@@ -41,7 +41,20 @@ services:
       - activemq-data:/opt/apache-activemq/data
       - ./docker/activemq/activemq.xml:/opt/apache-activemq/conf/activemq.xml:ro
 
+  storage:
+    image: versity/versitygw:v1.11.0
+    container_name: stage3-storage
+    environment:
+      ROOT_ACCESS_KEY: stage3
+      ROOT_SECRET_KEY: stage3-secret
+    command: ["--port", ":7070", "posix", "/data"]
+    ports:
+      - "7070:7070"
+    volumes:
+      - storage-data:/data
+
 volumes:
   mongo-data:
   mongo-rs-data:
   activemq-data:
+  storage-data:

@@ -3,11 +3,14 @@ package bdsm.search;
 import bdsm.common.config.Config;
 import bdsm.common.events.EventBus;
 import bdsm.common.http.ServiceApp;
+import bdsm.common.readiness.BrokerReadinessCheck;
+import bdsm.common.readiness.ReadinessCheck;
 import bdsm.common.text.Tokenizer;
 import bdsm.search.api.Cors;
 import bdsm.search.api.SearchController;
 import bdsm.search.events.IndexUpdates;
 import bdsm.search.query.SearchService;
+import bdsm.search.readiness.MongoReadinessCheck;
 import bdsm.search.replica.IndexReplica;
 import bdsm.search.replica.ReplicaTicker;
 import bdsm.search.snapshot.FolderSnapshotStore;
@@ -16,12 +19,16 @@ import bdsm.search.repository.InMemoryIndex;
 import bdsm.search.repository.MongoBookRepository;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
+import com.mongodb.client.MongoDatabase;
 import io.javalin.Javalin;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
 public class App {
+
+    private static final Duration MONGO_CHECK_TIMEOUT = Duration.ofMillis(1500);
 
     public static void main(String[] args) throws Exception {
         int port = Config.getInt("SEARCH_PORT", 7003);
@@ -30,12 +37,13 @@ public class App {
         String backend = Config.get("INDEX_BACKEND", "mongo");
 
         List<AutoCloseable> resources = new ArrayList<>();
+        List<ReadinessCheck> checks = new ArrayList<>();
         BookRepository repository = switch (backend) {
-            case "mongo" -> mongoRepository(resources);
-            case "memory" -> memoryIndex(resources);
+            case "mongo" -> mongoRepository(resources, checks);
+            case "memory" -> memoryIndex(resources, checks);
             default -> throw new IllegalArgumentException("INDEX_BACKEND must be mongo or memory, got: " + backend);
         };
-        Javalin app = createServer(new SearchService(repository, new Tokenizer()), threads, corsOrigin);
+        Javalin app = createServer(new SearchService(repository, new Tokenizer()), threads, corsOrigin, checks);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             app.stop();
             resources.forEach(App::closeQuietly);
@@ -48,19 +56,25 @@ public class App {
     }
 
     public static Javalin createServer(SearchService service, int threads, String corsOrigin) {
-        Javalin app = ServiceApp.create("search-service", threads);
+        return createServer(service, threads, corsOrigin, List.of());
+    }
+
+    public static Javalin createServer(SearchService service, int threads, String corsOrigin, List<ReadinessCheck> checks) {
+        Javalin app = ServiceApp.create("search-service", threads, checks);
         Cors.enable(app, corsOrigin);
         new SearchController(service).register(app);
         return app;
     }
 
-    private static BookRepository mongoRepository(List<AutoCloseable> resources) {
+    private static BookRepository mongoRepository(List<AutoCloseable> resources, List<ReadinessCheck> checks) {
         MongoClient client = createMongoClient(Config.get("MONGO_URI", "mongodb://localhost:27017"));
         resources.add(client);
-        return new MongoBookRepository(client.getDatabase(Config.get("MONGO_DATABASE", "search_engine")));
+        MongoDatabase database = client.getDatabase(Config.get("MONGO_DATABASE", "search_engine"));
+        checks.add(new MongoReadinessCheck(database, MONGO_CHECK_TIMEOUT));
+        return new MongoBookRepository(database);
     }
 
-    private static BookRepository memoryIndex(List<AutoCloseable> resources) throws Exception {
+    private static BookRepository memoryIndex(List<AutoCloseable> resources, List<ReadinessCheck> checks) throws Exception {
         String instanceId = IndexUpdates.requireInstanceId(Config.get("INSTANCE_ID", null));
         InMemoryIndex index = new InMemoryIndex();
         EventBus events = EventBus.fromConfig();
@@ -76,6 +90,8 @@ public class App {
                         Config.getInt("SNAPSHOT_WAIT_MS", 60_000),
                         Config.getInt("RESYNC_TIMEOUT_MS", 120_000)));
         IndexUpdates.subscribe(events, instanceId, replica);
+        checks.add(new BrokerReadinessCheck(events::isConnected));
+        checks.add(replica);
         ReplicaTicker ticker = new ReplicaTicker(replica::tick, Config.getInt("REPLICA_TICK_MS", 1_000));
         resources.add(0, ticker);
         ticker.start();

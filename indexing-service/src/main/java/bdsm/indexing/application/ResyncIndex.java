@@ -1,5 +1,7 @@
 package bdsm.indexing.application;
 
+import bdsm.common.datalake.Datalake;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -10,10 +12,10 @@ public class ResyncIndex {
     public record Result(int republished, List<Integer> unreadable) {
     }
 
-    private final BookStore books;
+    private final Datalake books;
     private final IndexBook indexBook;
 
-    public ResyncIndex(BookStore books, IndexBook indexBook) {
+    public ResyncIndex(Datalake books, IndexBook indexBook) {
         this.books = books;
         this.indexBook = indexBook;
     }
