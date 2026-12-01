@@ -10,9 +10,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 import java.util.SortedMap;
-import java.util.SortedSet;
 import java.util.TreeMap;
-import java.util.TreeSet;
 
 import static bdsm.common.datalake.TimeHierarchyScanner.BODY_SUFFIX;
 import static bdsm.common.datalake.TimeHierarchyScanner.HEADER_SUFFIX;
@@ -35,14 +33,6 @@ public class TimeHierarchyDatalake implements Datalake {
         synchronizer.rebuild();
     }
 
-    public Path root() {
-        return root;
-    }
-
-    public void scan() throws IOException {
-        synchronizer.refreshAll();
-    }
-
     @Override
     public String store(Book book) throws IOException {
         LocalDateTime now = LocalDateTime.now();
@@ -63,7 +53,10 @@ public class TimeHierarchyDatalake implements Datalake {
 
     @Override
     public Book read(String location, int bookId) throws IOException {
-        return readFrom(scanner.resolve(location), bookId);
+        Path directory = scanner.resolve(location);
+        String header = Files.readString(directory.resolve(bookId + HEADER_SUFFIX));
+        String body = Files.readString(directory.resolve(bookId + BODY_SUFFIX));
+        return new Book(bookId, header, body);
     }
 
     @Override
@@ -72,20 +65,6 @@ public class TimeHierarchyDatalake implements Datalake {
         SortedMap<Integer, String> locations = new TreeMap<>();
         for (int bookId : index.completeIds()) index.completeEntry(bookId).ifPresent(entry -> locations.put(bookId, entry.folder()));
         return locations;
-    }
-
-    public SortedSet<Integer> bookIds() {
-        return new TreeSet<>(index.completeIds());
-    }
-
-    public Optional<Path> directory(int bookId) {
-        return index.completeEntry(bookId).map(entry -> scanner.resolve(entry.folder()));
-    }
-
-    public static Book readFrom(Path directory, int bookId) throws IOException {
-        String header = Files.readString(directory.resolve(bookId + HEADER_SUFFIX));
-        String body = Files.readString(directory.resolve(bookId + BODY_SUFFIX));
-        return new Book(bookId, header, body);
     }
 
     private Optional<String> locateIndexed(int bookId) {

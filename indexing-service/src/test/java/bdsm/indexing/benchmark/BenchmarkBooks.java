@@ -1,6 +1,7 @@
 package bdsm.indexing.benchmark;
 
 import bdsm.common.config.Config;
+import bdsm.common.datalake.Datalake;
 import bdsm.common.datalake.TimeHierarchyDatalake;
 import bdsm.common.model.Book;
 
@@ -18,11 +19,18 @@ final class BenchmarkBooks {
     private static final String ROLE_BATCH = "batch";
     private static final String ROLE_BASE = "base";
 
+    private static Datalake datalake;
+
     private BenchmarkBooks() {
     }
 
     static Path cacheDirectory() {
         return Config.getPath("BENCH_CACHE_DIR", "benchmark/cache");
+    }
+
+    static synchronized Datalake datalake() throws IOException {
+        if (datalake == null) datalake = new TimeHierarchyDatalake(cacheDirectory());
+        return datalake;
     }
 
     static List<Integer> batch() throws IOException {
@@ -36,7 +44,7 @@ final class BenchmarkBooks {
     }
 
     static Book read(int bookId) throws IOException {
-        return TimeHierarchyDatalake.readFrom(cacheDirectory().resolve(SPLIT_FOLDER), bookId);
+        return datalake().read(SPLIT_FOLDER, bookId);
     }
 
     private static List<Integer> idsWithRole(String role) throws IOException {

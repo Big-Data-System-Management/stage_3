@@ -1,5 +1,6 @@
 package bdsm.indexing.events;
 
+import bdsm.common.datalake.Datalake;
 import bdsm.common.datalake.TimeHierarchyDatalake;
 import bdsm.common.events.BookDownloaded;
 import bdsm.common.events.BookIndexed;
@@ -8,10 +9,8 @@ import bdsm.common.events.IndexRebuildRequested;
 import bdsm.common.model.Book;
 import bdsm.common.model.BookMetadata;
 import bdsm.common.text.Tokenizer;
-import bdsm.indexing.application.BookStore;
 import bdsm.indexing.application.IndexBook;
 import bdsm.indexing.application.RebuildIndex;
-import bdsm.indexing.datalake.LocalBookStore;
 import bdsm.indexing.index.EventIndexWriter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,7 +38,7 @@ class IndexingHandlersTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        BookStore books = new LocalBookStore(new TimeHierarchyDatalake(root));
+        Datalake books = new TimeHierarchyDatalake(root);
         IndexBook indexBook = new IndexBook(books, new Tokenizer());
         RebuildIndex rebuildIndex = new RebuildIndex(books, indexBook);
         handlers = new IndexingHandlers(indexBook, rebuildIndex, publisher -> datamart);
