@@ -1,7 +1,7 @@
 asyncapi: 2.6.0
 info:
   title: Search Engine Events
-  version: 1.1.0
+  version: 1.2.0
   description: |
     Choreography contract between the services. Every event is published to an ActiveMQ virtual topic
     (VirtualTopic.<Event>). Each consuming service reads its own queue Consumer.<group>.VirtualTopic.<Event>,
@@ -23,10 +23,12 @@ info:
     finishes, together with the events the handler published. If the handler fails, the transaction is rolled
     back: its published events are discarded and the message is redelivered.
 
-    Retries: up to MAX_REDELIVERIES (default 5) redeliveries. The delay starts at REDELIVERY_DELAY_MS
-    (default 1000 ms) and doubles on every retry (1, 2, 4, 8 and 16 s by default). While a message waits for
-    its redelivery, the consumer keeps processing the next messages. After the last retry the message is moved
-    to the dead-letter queue ActiveMQ.DLQ.
+    Retries: the broker redelivers, not the consumer. A rolled-back message goes back to the broker at once,
+    so the consumer goes on with the next messages, however many are failing. The redelivery plugin of the broker
+    (docker/activemq/activemq.xml) sends it again up to 5 times, after 1.1, 2.2, 4.4, 8.8 and 17.6 s (the plugin
+    needs a first delay above 1 s), to any consumer of the queue. After the last retry the message is moved to
+    the dead-letter queue ActiveMQ.DLQ. A pending redelivery survives a restart of the broker. A broker started
+    without that configuration moves a failing message to ActiveMQ.DLQ at once; RedeliveryIT checks it.
 
     Duplicates: delivery is at least once, so every handler is idempotent (rules per channel below).
 
@@ -45,7 +47,7 @@ channels:
       A book should be ingested. Producer: feeder. Consumer group: ingestion (queue Consumer.ingestion.VirtualTopic.BookRequested).
       Duplicates: a book already stored in the datalake is not downloaded again; BookDownloaded is published again.
       Two replicas may still store the same book at the same time: each file is replaced atomically, and the
-      book locator keeps one copy if they end up in different folders.
+      datalake keeps one copy if they end up in different folders.
       Failures: a book that does not exist in the source or has no Project Gutenberg markers is logged and
       acknowledged, without retries or events. Any other error (network, other HTTP codes, disk) rolls the event back
       and it is redelivered.
@@ -78,8 +80,12 @@ channels:
   VirtualTopic.BookProcessed:
     description: |
       Replicated index design only (INDEX_BACKEND=memory). A book was read from the datalake and processed: its
-      metadata was extracted and its text tokenized. Producer: indexing, instead of writing to MongoDB.
-      Consumer groups: one per search instance, search-<INSTANCE_ID> (queue Consumer.search-<INSTANCE_ID>.VirtualTopic.BookProcessed),      so every search instance receives every book and keeps a full copy of the index.
+      metadata was extracted and its text tokenized. Producer: indexing, instead of writing to MongoDB. It is
+      published in the same transaction as the acknowledgement of the BookDownloaded it comes from, followed by
+      BookIndexed; a redelivered BookDownloaded publishes it again. A resync (IndexResyncRequested) publishes it
+      again for every book in the datalake, outside any transaction.
+      Consumer groups: one per search instance, search-<INSTANCE_ID> (queue Consumer.search-<INSTANCE_ID>.VirtualTopic.BookProcessed),
+      so every search instance receives every book and keeps a full copy of the index.
       Processing: the search instance adds the book to the postings of each term and stores its metadata; the book
       becomes visible on that instance only when both are applied.
       Duplicates: applying a book that is already in the copy changes nothing.
@@ -102,9 +108,42 @@ channels:
       the previous index stays in use.
       Completion: no event is published. last_update in GET /index/status changes when the replacement happens, and
       the indexing log reports the number of books rebuilt.
+      Replicated index design (INDEX_BACKEND=memory): the rebuild is not supported yet. The event is acknowledged
+      and logged without changing anything.
     subscribe:
       operationId: onIndexRebuildRequested
       message: {$ref: '#/components/messages/IndexRebuildRequested'}
+  VirtualTopic.IndexResyncRequested:
+    description: |
+      Replicated index design only (INDEX_BACKEND=memory). A search instance cannot prove that its copy of the index
+      is complete (no snapshot newer than its queue) and asks indexing to send every book again. Producer: search.
+      Consumer group: indexing (queue Consumer.indexing.VirtualTopic.IndexResyncRequested), so one indexing instance
+      handles each request. The queue exists once indexing has started; a request sent earlier is lost, so search
+      sends it again after a timeout.
+      Processing: indexing acknowledges the request at once and gathers the requests that arrive within
+      RESYNC_GATHER_MS (default 5 s), or while a resync is running, into one resync. It publishes BookProcessed for
+      every book in the datalake, and then one IndexResyncCompleted listing every gathered instance. Every search
+      instance receives the books again and ignores the ones it already has, so a resync only fills gaps. A book
+      that cannot be read is skipped and logged; a book that cannot be published fails the resync.
+      Failures: a failed resync is retried by the same indexing instance after 5 s, from the first book. If that
+      instance stops, the request is lost and search sends it again after its timeout.
+      Duplicates: a request for an instance already waiting is merged with it.
+      Completion: IndexResyncCompleted lists the instance.
+    subscribe:
+      operationId: onIndexResyncRequested
+      message: {$ref: '#/components/messages/IndexResyncRequested'}
+  VirtualTopic.IndexResyncCompleted:
+    description: |
+      Replicated index design only (INDEX_BACKEND=memory). Indexing finished a resync: every book it republished is
+      already in the queue of every search instance. Producer: indexing.
+      Consumer groups: one per search instance, search-<INSTANCE_ID> (queue Consumer.search-<INSTANCE_ID>.VirtualTopic.IndexResyncCompleted),
+      so every instance sees every completion. The queue must exist before the instance sends its request.
+      Processing: an instance accepts the completion only if its INSTANCE_ID is in instances; it is ready once its
+      BookProcessed queue is also empty, because the completion travels on a different queue than the books.
+      Duplicates: a completion for an instance that is not resyncing is ignored.
+    subscribe:
+      operationId: onIndexResyncCompleted
+      message: {$ref: '#/components/messages/IndexResyncCompleted'}
 components:
   messages:
     BookRequested:
@@ -127,7 +166,7 @@ components:
           book_id: {type: integer, example: 11}
           path:
             type: string
-            description: Folder of the book relative to the datalake root (DATALAKE_PATH)
+            description: "location of the book in the datalake: a folder relative to DATALAKE_PATH with the local backend, a key prefix with s3"
             example: 20261028/10
           node:
             type: string
@@ -184,4 +223,32 @@ components:
           node:
             type: string
             description: NODE_ID of the feeder that requested the rebuild
-            example: pc4
+    IndexResyncRequested:
+      contentType: application/json
+      payload:
+        type: object
+        required: [node, instance]
+        properties:
+          node:
+            type: string
+            description: NODE_ID of the search instance that needs the resync
+            example: pc5
+          instance:
+            type: string
+            description: INSTANCE_ID of the search instance that needs the resync
+            example: pc5-search-1
+    IndexResyncCompleted:
+      contentType: application/json
+      payload:
+        type: object
+        required: [node, instances]
+        properties:
+          node:
+            type: string
+            description: NODE_ID of the indexing instance that republished the books
+            example: pc2
+          instances:
+            type: array
+            description: INSTANCE_ID of every search instance whose request this resync answers
+            items: {type: string}
+            example: [pc5-search-1]

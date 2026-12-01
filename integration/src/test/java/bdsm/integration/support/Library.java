@@ -1,6 +1,7 @@
 package bdsm.integration.support;
 
-import bdsm.common.datalake.TimeHierarchyDatalake;
+import bdsm.common.datalake.Datalake;
+import bdsm.common.datalake.Datalakes;
 import bdsm.common.events.BookDownloaded;
 import bdsm.common.model.Book;
 import bdsm.ingestion.source.GutenbergSplitter;
@@ -16,15 +17,21 @@ public final class Library {
 
     public static final int SAMPLE_BOOKS = 27;
 
+    private static Datalake datalake;
+
     private Library() {
     }
 
     public static BookDownloaded store(int bookId) throws IOException {
-        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(Settings.DATALAKE);
+        Datalake datalake = datalake();
         String text = Files.readString(Settings.SAMPLE_DATASET.resolve("pg" + bookId + ".txt"));
         Book book = GutenbergSplitter.split(bookId, text).orElseThrow();
-        Path directory = datalake.store(book);
-        return new BookDownloaded(bookId, Settings.DATALAKE.relativize(directory).toString().replace('\\', '/'));
+        return new BookDownloaded(bookId, datalake.store(book));
+    }
+
+    private static synchronized Datalake datalake() throws IOException {
+        if (datalake == null) datalake = Datalakes.fromConfig(Settings.DATALAKE);
+        return datalake;
     }
 
     public static void seed(List<Integer> bookIds) throws Exception {

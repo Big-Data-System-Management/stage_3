@@ -6,7 +6,6 @@ import bdsm.common.events.BookRequested;
 import bdsm.common.events.Publisher;
 import bdsm.common.model.Book;
 import bdsm.ingestion.source.LocalSource;
-import bdsm.ingestion.storage.TimeHierarchyBookLocator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -49,8 +48,7 @@ class IngestionPipelineTest {
     }
 
     private IngestionHandler handler(Path datalakeRoot, Path source) throws IOException {
-        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(datalakeRoot);
-        return new IngestionHandler(datalake, new TimeHierarchyBookLocator(datalakeRoot), new LocalSource(source));
+        return new IngestionHandler(new TimeHierarchyDatalake(datalakeRoot), new LocalSource(source));
     }
 
     @Test
@@ -63,7 +61,7 @@ class IngestionPipelineTest {
         BookDownloaded event = publisher.events.get(0);
         assertEquals(1, event.bookId());
         assertTrue(event.path().matches("\\d{8}/\\d{2}"), event.path());
-        Book read = TimeHierarchyDatalake.readFrom(root.resolve(event.path()), 1);
+        Book read = new TimeHierarchyDatalake(root).read(event.path(), 1);
         assertEquals("Title: Book 1\nAuthor: Someone", read.header());
         assertEquals("Body of book 1 with an accent: café", read.body());
     }
@@ -76,7 +74,7 @@ class IngestionPipelineTest {
         for (int id = 1; id <= 3; id++) handler.handle(new BookRequested(id), publisher);
 
         TimeHierarchyDatalake indexingView = new TimeHierarchyDatalake(root);
-        assertEquals(List.of(1, 2, 3), new ArrayList<>(indexingView.bookIds()));
+        assertEquals(List.of(1, 2, 3), new ArrayList<>(indexingView.locations().keySet()));
     }
 
     @Test
@@ -98,12 +96,12 @@ class IngestionPipelineTest {
     void aBatchOfRequestsInAnyOrderIsStoredAndListedInAscendingOrder() throws Exception {
         Path root = workspace.resolve("datalake");
         CapturingPublisher publisher = new CapturingPublisher();
-        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
-        IngestionHandler handler = new IngestionHandler(new TimeHierarchyDatalake(root), locator, new LocalSource(source()));
+        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(root);
+        IngestionHandler handler = new IngestionHandler(datalake, new LocalSource(source()));
 
         for (int id : new int[]{3, 1, 2}) handler.handle(new BookRequested(id), publisher);
 
-        assertEquals(List.of(1, 2, 3), locator.list());
+        assertEquals(List.of(1, 2, 3), List.copyOf(datalake.locations().keySet()));
         assertEquals(3, publisher.events.size());
     }
 
@@ -111,14 +109,14 @@ class IngestionPipelineTest {
     void nothingIsStoredOrPublishedForBooksThatDoNotExistOrHaveNoMarkers() throws Exception {
         Path root = workspace.resolve("datalake");
         CapturingPublisher publisher = new CapturingPublisher();
-        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
-        IngestionHandler handler = new IngestionHandler(new TimeHierarchyDatalake(root), locator, new LocalSource(source()));
+        TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(root);
+        IngestionHandler handler = new IngestionHandler(datalake, new LocalSource(source()));
 
         handler.handle(new BookRequested(99), publisher);
         handler.handle(new BookRequested(4), publisher);
 
         assertTrue(publisher.events.isEmpty());
-        assertTrue(locator.list().isEmpty());
+        assertTrue(datalake.locations().isEmpty());
         assertEquals(0L, countFiles(root, ".body.txt"));
     }
 

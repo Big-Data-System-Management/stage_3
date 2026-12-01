@@ -7,7 +7,6 @@ MVN="${MVN:-mvn}"
 export MONGO_DATABASE="${MONGO_DATABASE:-validation}"
 export DATALAKE_PATH="${DATALAKE_PATH:-benchmark/tmp/validation/datalake}"
 export BOOK_SOURCE="${BOOK_SOURCE:-sample_dataset}"
-export REDELIVERY_DELAY_MS="${REDELIVERY_DELAY_MS:-200}"
 export INDEXING_WORKERS="${INDEXING_WORKERS:-2}"
 export INGESTION_PORT INDEXING_PORT SEARCH_PORT PORT_STEP
 

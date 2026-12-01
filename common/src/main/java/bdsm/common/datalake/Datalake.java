@@ -3,16 +3,16 @@ package bdsm.common.datalake;
 import bdsm.common.model.Book;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.Optional;
-import java.util.SortedSet;
+import java.util.SortedMap;
 
 public interface Datalake {
-    Path store(Book book) throws IOException;
 
-    boolean exists(int bookId);
+    String store(Book book) throws IOException;
 
-    Optional<Book> read(int bookId) throws IOException;
+    Optional<String> locate(int bookId) throws IOException;
 
-    SortedSet<Integer> bookIds();
+    Book read(String location, int bookId) throws IOException;
+
+    SortedMap<Integer, String> locations() throws IOException;
 }

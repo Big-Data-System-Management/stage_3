@@ -72,10 +72,10 @@ Sections still to be added: how to deploy each design on the cluster machines, t
 ```
 stage_3/
 ├── pom.xml                  Parent Maven project (Java 17) with the benchmark and integration profiles
-├── docker-compose.yml       MongoDB 8.3.11 and ActiveMQ 6.2.0
+├── docker-compose.yml       MongoDB 8.3.17 and ActiveMQ 6.2.0
 ├── common/                  Shared code: config, datalake, events and broker client, HTTP, JSON, model, tokenizer
 ├── feeder/                  Command-line tool that publishes BookRequested and IndexRebuildRequested
-├── ingestion-service/       api, events, source (Gutenberg download and split), storage (datalake locator)
+├── ingestion-service/       api, events, source (Gutenberg download and split)
 ├── indexing-service/        api, events, index (MongoDB datamart), metadata (header parser)
 ├── search-service/          api, query, repository (MongoDB reads)
 ├── integration/             Validation tests (*IT) and load tools (load generator, pipeline probe)
@@ -119,7 +119,7 @@ The services coordinate by choreography through an ActiveMQ broker: there is no 
 
 | Module | Port | Responsibility |
 |---|---|---|
-| `common` | - | Shared code: model, events and broker client, tokenizer, datalake (time hierarchy), HTTP helpers, configuration |
+| `common` | - | Shared code: model, events and broker client, tokenizer, datalake (local time hierarchy or S3), HTTP helpers, configuration |
 | `feeder` | - | Command-line tool that publishes `BookRequested` and `IndexRebuildRequested` |
 | `ingestion-service` | 7001 | Consumes `BookRequested`, downloads the book, stores header and body in the datalake, publishes `BookDownloaded` |
 | `indexing-service` | 7002 | Consumes `BookDownloaded`, extracts metadata, updates the inverted index in MongoDB, publishes `BookIndexed`; consumes `IndexRebuildRequested` |
@@ -129,7 +129,7 @@ The services coordinate by choreography through an ActiveMQ broker: there is no 
 How the events flow:
 
 - Every event goes to an ActiveMQ virtual topic `VirtualTopic.<Event>`. Each consuming service reads its own queue `Consumer.<group>.VirtualTopic.<Event>`, so every service gets one copy and the replicas of a service share it.
-- Consumers use transacted sessions: a message is acknowledged only when its handler finishes, together with the events the handler published. A failure rolls both back and the message is redelivered up to 5 times (after 1, 2, 4, 8 and 16 s), then it goes to `ActiveMQ.DLQ`.
+- Consumers use transacted sessions: a message is acknowledged only when its handler finishes, together with the events the handler published. A failure rolls both back and the message goes back to the broker at once, so the consumer goes on with the next messages. The broker redelivers it up to 5 times (after 1.1, 2.2, 4.4, 8.8 and 17.6 s), then it goes to `ActiveMQ.DLQ`. The retries are configured in the broker, in [`docker/activemq/activemq.xml`](docker/activemq/activemq.xml).
 - Delivery is at least once, so every handler is idempotent: a stored book is not downloaded again, a published book is not indexed again, and postings are updated with `$addToSet`.
 - Indexing writes a book with status `indexing` and switches it to `published` when its postings are written. Search only returns published books.
 - On a new broker, start the services before the feeder: the broker only copies events into queues that already exist.
@@ -161,9 +161,12 @@ Consumed by the services, through the broker. Contract: [`api/events.yaml`](api/
 | Event | Producer | Consumer | Payload |
 |---|---|---|---|
 | `BookRequested` | feeder | ingestion | `{"book_id": 11, "node": "pc4"}` |
-| `BookDownloaded` | ingestion | indexing | `{"book_id": 11, "path": "20261028/10", "node": "pc1"}`, folder relative to `DATALAKE_PATH` |
+| `BookDownloaded` | ingestion | indexing | `{"book_id": 11, "path": "20261028/10", "node": "pc1"}`, location of the book in the datalake: a folder relative to `DATALAKE_PATH` with the local backend, a key prefix with s3 |
 | `BookIndexed` | indexing | none yet | `{"book_id": 11, "node": "pc2"}` |
 | `IndexRebuildRequested` | feeder | indexing | `{"node": "pc4"}` |
+| `BookProcessed` | indexing | every search instance | `{"book_id": 11, "node": "pc2", "metadata": {...}, "terms": [...]}`, replicated design only |
+| `IndexResyncRequested` | search | indexing | `{"node": "pc5", "instance": "pc5-search-1"}`, replicated design only |
+| `IndexResyncCompleted` | indexing | every search instance | `{"node": "pc2", "instances": ["pc5-search-1"]}`, replicated design only |
 
 `node` is the `NODE_ID` of the instance that published the event.
 
@@ -188,7 +191,7 @@ Runnable requests for every endpoint are in [`api/requests/`](api/requests).
 |---|---|---|
 | JDK | Building and running everything | 17 or newer (built and measured with 25) |
 | Maven | Build | 3.9 (the one bundled with IntelliJ IDEA works) |
-| MongoDB | Index and metadata, on `localhost:27017` | 8.3.11 |
+| MongoDB | Index and metadata, on `localhost:27017` | 8.3.17 (8.3.11 does not start on Linux kernel 6.19 and newer) |
 | ActiveMQ Classic | Events, on `localhost:61616` | 6.2.0 |
 | Docker Desktop | Optional way to start MongoDB and ActiveMQ | Docker Engine 29.9 |
 | Bash | Scripts (Git Bash on Windows) | - |
@@ -205,12 +208,37 @@ With [Docker Desktop](https://www.docker.com/products/docker-desktop/) running, 
 docker compose up -d
 ```
 
-This starts MongoDB 8.3.11 and ActiveMQ 6.2.0. Stop them with `docker compose down`. Data is kept in Docker volumes between runs; `docker compose down -v` deletes it. The ActiveMQ web console is at `http://localhost:8161` (user `admin`, password `admin`).
+This starts MongoDB 8.3.17, ActiveMQ 6.2.0 and an S3 server (versitygw v1.11.0) on port 7070, with access key `stage3` and secret key `stage3-secret`. Stop them with `docker compose down`. Data is kept in Docker volumes between runs; `docker compose down -v` deletes it. The ActiveMQ web console is at `http://localhost:8161` (user `admin`, password `admin`). ActiveMQ uses [`docker/activemq/activemq.xml`](docker/activemq/activemq.xml), which turns on the redelivery plugin; every broker of the project must use that file.
+
+The S3 tests of `common` create their own buckets in that server, and are skipped if it is not running; `DATALAKE_S3_TEST_ENDPOINT` points them to another one. To run the services with `DATALAKE_BACKEND=s3`, create the bucket first:
+
+```bash
+curl --aws-sigv4 aws:amz:us-east-1:s3 --user stage3:stage3-secret -X PUT http://localhost:7070/datalake
+```
+
+### MongoDB as a replica set
+
+The central index design runs MongoDB as a replica set of three members. For development on one machine, the `replica-set` profile starts the three members in one container, on ports 27017, 27018 and 27019. It uses the same port 27017 as the single MongoDB, so stop that one first:
+
+```bash
+docker compose stop mongodb
+docker compose --profile replica-set up -d mongodb-replica-set activemq
+```
+
+Then point the services to the replica set:
+
+```bash
+export MONGO_URI="mongodb://localhost:27017,localhost:27018,localhost:27019/?replicaSet=rs0"
+```
+
+Add `&readPreference=secondaryPreferred` to the URI of the search service to read from the secondaries. Writes need no extra setting: a replica set acknowledges a write only when a majority of its members have it (the default write concern is `majority`). Data is kept in the `mongo-rs-data` volume.
+
+The members announce themselves as `localhost`, so this replica set only serves clients on the same machine. On the cluster, each member runs on its own machine and announces its address.
 
 ### MongoDB and ActiveMQ installed manually
 
 - MongoDB Community Server from [mongodb.com](https://www.mongodb.com/try/download/community)
-- ActiveMQ Classic from [activemq.apache.org](https://activemq.apache.org/components/classic/download/): unzip it and run `java -jar bin/activemq.jar start` from its folder
+- ActiveMQ Classic from [activemq.apache.org](https://activemq.apache.org/components/classic/download/): unzip it, copy [`docker/activemq/activemq.xml`](docker/activemq/activemq.xml) over its `conf/activemq.xml` and run `java -jar bin/activemq.jar start` from its folder
 
 Do not run Docker and a manual installation at the same time: they use the same ports.
 
@@ -275,16 +303,20 @@ Settings are read from environment variables or `-D` system properties.
 | `INGESTION_PORT` / `INDEXING_PORT` / `SEARCH_PORT` | 7001 / 7002 / 7003 | each service |
 | `INGESTION_HTTP_THREADS` / `INDEXING_HTTP_THREADS` / `SEARCH_HTTP_THREADS` | 8 / 8 / 32 | HTTP threads of each service |
 | `INGESTION_WORKERS` / `INDEXING_WORKERS` | 1 / 2 | event consumers per process |
-| `BROKER_URL` | `tcp://localhost:61616` | every module except search |
+| `BROKER_URL` | `tcp://localhost:61616` | every module that uses the broker; a plain `tcp://host:port` is used as `failover:(tcp://host:port)`, so the services reconnect by themselves after the broker restarts, while a service started without a broker still fails at once |
 | `NODE_ID` | hostname | every module that publishes events; name of the machine, sent as `node` in every event |
 | `INSTANCE_ID` | hostname | every module; name of this replica of a service, for example `pc1-search-2`; must be unique in the cluster |
 | `QUEUE_PREFETCH` | 1 | messages each consumer reserves in advance |
-| `MAX_REDELIVERIES` | 5 | every consumer |
-| `REDELIVERY_DELAY_MS` | 1000 | first redelivery delay, doubled on every retry |
-| `DATALAKE_PATH` | `datalake` | ingestion, indexing |
+| `DATALAKE_BACKEND` | `local` | ingestion, indexing: `local` keeps the books in folders under `DATALAKE_PATH`, `s3` keeps them in an S3 bucket shared by every machine |
+| `DATALAKE_PATH` | `datalake` | ingestion, indexing, with the `local` backend |
+| `DATALAKE_S3_ENDPOINT` | none, required with `s3` | ingestion, indexing: URL of the S3 server, such as `http://localhost:7070` |
+| `DATALAKE_S3_BUCKET` | `datalake` | ingestion, indexing: bucket of the books; it must exist before the services start |
+| `DATALAKE_S3_ACCESS_KEY` / `DATALAKE_S3_SECRET_KEY` | none, required with `s3` | ingestion, indexing: S3 credentials |
 | `BOOK_SOURCE` | `gutenberg` | ingestion; a folder such as `sample_dataset` reads books offline |
 | `MONGO_URI` | `mongodb://localhost:27017` | indexing, search |
 | `MONGO_DATABASE` | `search_engine` | indexing, search |
+| `INDEX_BACKEND` | `mongo` | indexing: `mongo` writes the central index in MongoDB, `memory` publishes `BookProcessed` for the replicated index instead |
+| `RESYNC_GATHER_MS` | 5000 | indexing with `INDEX_BACKEND=memory`: how long to wait after a resync request so that the requests of other search instances are answered by the same resync |
 | `SEARCH_CORS_ORIGIN` | `*` | search |
 
 With `BOOK_SOURCE=gutenberg`, ingestion downloads from the `gutenberg.pglaf.org` mirror, about one request per second, because Project Gutenberg does not allow automated access to its main site.
@@ -326,9 +358,9 @@ By hand, start another process with a different port, for example `java -DINDEXI
 bash scripts/validate.sh
 ```
 
-It builds the services, starts everything with its own database (`validation`) and datalake, runs the 48 validation tests against the running services and stops everything. It reads books from `sample_dataset`, so it needs no network access. It takes about 5 minutes. To run one class only: `bash scripts/validate.sh SearchApiIT`. Reports go to `benchmark/logs/validation/`.
+It builds the services, starts everything with its own database (`validation`) and datalake, runs the 49 validation tests against the running services and stops everything. It reads books from `sample_dataset`, so it needs no network access. It takes about 6 minutes, most of it waiting for the broker retries. To run one class only: `bash scripts/validate.sh SearchApiIT`. Reports go to `benchmark/logs/validation/`.
 
-Expected result: 48 tests, 0 failures.
+Expected result: 49 tests, 0 failures.
 
 | Class | Tests | Checks | Expected result |
 |---|---|---|---|
@@ -338,6 +370,7 @@ Expected result: 48 tests, 0 failures.
 | `IdempotencyIT` | 3 | The same book requested twice, `BookDownloaded` repeated, two copies at the same time | One record in `books`, one document per term, the id once in its postings, `books_indexed` equal to 1 |
 | `QueueDurabilityIT` | 2 | With indexing or ingestion stopped, the event waits in its queue | Processed when the service starts again |
 | `DeadLetterIT` | 2 | An event that always fails and a message that is not JSON | Both end in `ActiveMQ.DLQ` after 5 redeliveries |
+| `RedeliveryIT` | 1 | A failing event with the broker redelivery plugin | Tried 6 times (1 + 5 redeliveries) before `ActiveMQ.DLQ` |
 | `ReplicasIT` | 1 | Two indexing replicas with 12 books | Each `BookIndexed` arrives once and both replicas work |
 
 These tests do not run in `mvn clean package`: the `integration` module only exists with the `-Pintegration` profile.

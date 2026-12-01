@@ -1,16 +1,17 @@
 package bdsm.indexing.events;
 
+import bdsm.common.datalake.Datalake;
 import bdsm.common.datalake.TimeHierarchyDatalake;
 import bdsm.common.events.BookDownloaded;
 import bdsm.common.events.BookIndexed;
+import bdsm.common.events.BookProcessed;
 import bdsm.common.events.IndexRebuildRequested;
 import bdsm.common.model.Book;
 import bdsm.common.model.BookMetadata;
 import bdsm.common.text.Tokenizer;
-import bdsm.indexing.application.BookStore;
 import bdsm.indexing.application.IndexBook;
 import bdsm.indexing.application.RebuildIndex;
-import bdsm.indexing.datalake.LocalBookStore;
+import bdsm.indexing.index.EventIndexWriter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,12 +34,48 @@ class IndexingHandlersTest {
     private final InMemoryDatamart datamart = new InMemoryDatamart();
     private final List<Object> published = new ArrayList<>();
     private IndexingHandlers handlers;
+    private IndexingHandlers eventHandlers;
 
     @BeforeEach
     void setUp() throws Exception {
-        BookStore books = new LocalBookStore(new TimeHierarchyDatalake(root));
+        Datalake books = new TimeHierarchyDatalake(root);
         IndexBook indexBook = new IndexBook(books, new Tokenizer());
-        handlers = new IndexingHandlers(indexBook, new RebuildIndex(books, indexBook), publisher -> datamart);
+        RebuildIndex rebuildIndex = new RebuildIndex(books, indexBook);
+        handlers = new IndexingHandlers(indexBook, rebuildIndex, publisher -> datamart);
+        eventHandlers = new IndexingHandlers(indexBook, rebuildIndex, publisher -> new EventIndexWriter(publisher, "pc2"));
+    }
+
+    @Test
+    void withTheEventWriterADownloadedBookIsPublishedAsBookProcessedBeforeBookIndexed() throws Exception {
+        String path = store(new Book(11, "Title: Alice\nLanguage: English\n", "rabbit hole"));
+
+        eventHandlers.onBookDownloaded(new BookDownloaded(11, path), published::add);
+
+        assertEquals(2, published.size());
+        BookProcessed book = (BookProcessed) published.get(0);
+        assertEquals(new BookMetadata(11, "Alice", "Unknown", "en", null), book.metadata());
+        assertEquals("pc2", book.node());
+        assertEquals(Set.of("rabbit", "hole"), Set.copyOf(book.terms()));
+        assertEquals(new BookIndexed(11), published.get(1));
+    }
+
+    @Test
+    void withTheEventWriterARedeliveredBookIsPublishedAgain() throws Exception {
+        String path = store(new Book(11, "Title: Alice\n", "rabbit"));
+
+        eventHandlers.onBookDownloaded(new BookDownloaded(11, path), published::add);
+        eventHandlers.onBookDownloaded(new BookDownloaded(11, path), published::add);
+
+        assertEquals(2, published.stream().filter(BookProcessed.class::isInstance).count());
+    }
+
+    @Test
+    void withTheEventWriterARebuildIsAcknowledgedWithoutPublishingAnything() throws Exception {
+        store(new Book(1, "Title: One\n", "first"));
+
+        eventHandlers.onRebuildRequested(new IndexRebuildRequested(), published::add);
+
+        assertTrue(published.isEmpty());
     }
 
     @Test
@@ -95,7 +132,6 @@ class IndexingHandlersTest {
     }
 
     private String store(Book book) throws Exception {
-        Path directory = new TimeHierarchyDatalake(root).store(book);
-        return root.relativize(directory).toString().replace('\\', '/');
+        return new TimeHierarchyDatalake(root).store(book);
     }
 }
