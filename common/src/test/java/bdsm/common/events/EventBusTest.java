@@ -15,6 +15,7 @@ import org.apache.activemq.broker.util.RedeliveryPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EventBusTest {
@@ -180,6 +182,63 @@ class EventBusTest {
 
         assertEquals("{\"book_id\":11,\"node\":\"pc2\",\"metadata\":{\"book_id\":11,\"title\":\"Alice\","
                 + "\"author\":\"Lewis Carroll\",\"language\":\"en\"},\"terms\":[\"alice\"]}", Json.GSON.toJson(book));
+    }
+
+    @Test
+    @Timeout(30)
+    void aQueueIsNotEmptyWhileAnEventIsBeingHandled() throws Exception {
+        CountDownLatch handling = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        bus.subscribe(BookRequested.class, "busy", 1, (event, publisher) -> {
+            handling.countDown();
+            release.await(20, TimeUnit.SECONDS);
+        });
+        try {
+            assertTrue(bus.isQueueEmpty(BookRequested.class, "busy"));
+
+            bus.publish(new BookRequested(1));
+            assertTrue(handling.await(5, TimeUnit.SECONDS));
+
+            assertFalse(bus.isQueueEmpty(BookRequested.class, "busy"));
+        } finally {
+            release.countDown();
+        }
+        assertTrue(becomesTrue(() -> bus.isQueueEmpty(BookRequested.class, "busy"), 5000));
+    }
+
+    @Test
+    @Timeout(30)
+    void aQueueIsNotEmptyWhileEventsWaitToBeHandled() throws Exception {
+        CountDownLatch handling = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        bus.subscribe(BookRequested.class, "slow", 1, (event, publisher) -> {
+            handling.countDown();
+            release.await(20, TimeUnit.SECONDS);
+        });
+        try {
+            bus.publish(new BookRequested(1));
+            bus.publish(new BookRequested(2));
+            bus.publish(new BookRequested(3));
+            assertTrue(handling.await(5, TimeUnit.SECONDS));
+
+            assertFalse(bus.isQueueEmpty(BookRequested.class, "slow"));
+        } finally {
+            release.countDown();
+        }
+        assertTrue(becomesTrue(() -> bus.isQueueEmpty(BookRequested.class, "slow"), 5000));
+    }
+
+    private interface Condition {
+        boolean holds() throws Exception;
+    }
+
+    private static boolean becomesTrue(Condition condition, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (condition.holds()) return true;
+            Thread.sleep(20);
+        }
+        return condition.holds();
     }
 
     private static RedeliveryPlugin redeliveryPlugin() {
