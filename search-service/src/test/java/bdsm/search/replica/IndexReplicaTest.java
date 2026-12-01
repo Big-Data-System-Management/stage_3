@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class IndexReplicaTest {
@@ -25,6 +26,7 @@ class IndexReplicaTest {
     private static final long MARGIN = 5_000;
     private static final long MAX_AGE = 60_000;
     private static final long WAIT = 60_000;
+    private static final long RESYNC_TIMEOUT = 120_000;
     private static final BookMetadata ALICE = new BookMetadata(11, "Alice", "Lewis Carroll", "en", 1865);
     private static final BookMetadata HAMLET = new BookMetadata(1524, "Hamlet", "William Shakespeare", "en", 1603);
     private static final BookMetadata QUIJOTE = new BookMetadata(2000, "Don Quijote", "Miguel de Cervantes", "es", 1605);
@@ -33,14 +35,69 @@ class IndexReplicaTest {
     private final AtomicBoolean queueEmpty = new AtomicBoolean(true);
     private final MemorySnapshotStore store = new MemorySnapshotStore();
     private final List<String> resyncRequests = new ArrayList<>();
+    private final AtomicBoolean brokerDown = new AtomicBoolean(false);
     private InMemoryIndex index;
     private IndexReplica replica;
 
     @BeforeEach
     void create() {
         index = new InMemoryIndex();
-        replica = new IndexReplica(index, store, queueEmpty::get, resyncRequests::add, clock::get,
-                new IndexReplica.Settings("pc1-search-1", 2, MAX_AGE, MARGIN, WAIT));
+        replica = new IndexReplica(index, store, queueEmpty::get, this::requestResync, clock::get,
+                new IndexReplica.Settings("pc1-search-1", 2, MAX_AGE, MARGIN, WAIT, RESYNC_TIMEOUT));
+    }
+
+    private void requestResync(String instanceId) {
+        if (brokerDown.get()) throw new IllegalStateException("broker unavailable");
+        resyncRequests.add(instanceId);
+    }
+
+    @Test
+    void aResyncCompletedForOtherReplicasDoesNotMakeThisOneReady() throws Exception {
+        replica.subscribed();
+        replica.tick();
+
+        replica.resyncCompleted(List.of("pc1-search-2"));
+        replica.tick();
+        assertEquals("resynchronizing with indexing", replica.check().reason());
+
+        replica.resyncCompleted(List.of("pc1-search-2", "pc1-search-1"));
+        replica.tick();
+        replica.tick();
+        assertEquals(new Readiness(true, "ready", 0, null), replica.check());
+    }
+
+    @Test
+    void theOldSnapshotIsRestoredOnlyOnceTheResyncRequestHasBeenSent() throws Exception {
+        store.save(snapshotOf(clock.get() - 1, ALICE));
+        replica.subscribed();
+        clock.addAndGet(WAIT);
+        brokerDown.set(true);
+
+        assertThrows(IllegalStateException.class, replica::tick);
+        assertEquals(new Readiness(false, "waiting for a snapshot newer than the queue", 0, null), replica.check());
+
+        brokerDown.set(false);
+        replica.tick();
+        assertEquals(new Readiness(false, "resynchronizing with indexing", 1, 11), replica.check());
+        assertEquals(List.of("pc1-search-1"), resyncRequests);
+    }
+
+    @Test
+    void aResyncThatNeverCompletesIsRequestedAgainAfterTheTimeout() throws Exception {
+        replica.subscribed();
+        replica.tick();
+
+        clock.addAndGet(RESYNC_TIMEOUT - 1);
+        replica.tick();
+        assertEquals(1, resyncRequests.size());
+
+        clock.addAndGet(1);
+        replica.tick();
+        assertEquals(2, resyncRequests.size());
+
+        replica.resyncCompleted(List.of("pc1-search-1"));
+        replica.tick();
+        assertTrue(replica.check().ready());
     }
 
     @Test
@@ -59,7 +116,7 @@ class IndexReplicaTest {
         replica.tick();
         queueEmpty.set(false);
 
-        replica.resyncCompleted();
+        replica.resyncCompleted(List.of("pc1-search-1"));
         replica.tick();
         assertEquals(new Readiness(false, "catching up with the queue", 0, null), replica.check());
 
@@ -81,7 +138,7 @@ class IndexReplicaTest {
     @Test
     void aResyncCompletedBeforeTheReplicaAskedForOneIsIgnored() throws Exception {
         replica.subscribed();
-        replica.resyncCompleted();
+        replica.resyncCompleted(List.of("pc1-search-1"));
 
         replica.tick();
         replica.tick();
@@ -218,7 +275,7 @@ class IndexReplicaTest {
     private void becomeReadyOnANewCluster() throws Exception {
         replica.subscribed();
         replica.tick();
-        replica.resyncCompleted();
+        replica.resyncCompleted(List.of("pc1-search-1"));
         replica.tick();
         assertTrue(replica.check().ready());
     }
