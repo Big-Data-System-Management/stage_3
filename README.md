@@ -164,6 +164,9 @@ Consumed by the services, through the broker. Contract: [`api/events.yaml`](api/
 | `BookDownloaded` | ingestion | indexing | `{"book_id": 11, "path": "20261028/10", "node": "pc1"}`, folder relative to `DATALAKE_PATH` |
 | `BookIndexed` | indexing | none yet | `{"book_id": 11, "node": "pc2"}` |
 | `IndexRebuildRequested` | feeder | indexing | `{"node": "pc4"}` |
+| `BookProcessed` | indexing | every search instance | `{"book_id": 11, "node": "pc2", "metadata": {...}, "terms": [...]}`, replicated design only |
+| `IndexResyncRequested` | search | indexing | `{"node": "pc5", "instance": "pc5-search-1"}`, replicated design only |
+| `IndexResyncCompleted` | indexing | every search instance | `{"node": "pc2", "instances": ["pc5-search-1"]}`, replicated design only |
 
 `node` is the `NODE_ID` of the instance that published the event.
 
@@ -302,6 +305,7 @@ Settings are read from environment variables or `-D` system properties.
 | `MONGO_URI` | `mongodb://localhost:27017` | indexing, search |
 | `MONGO_DATABASE` | `search_engine` | indexing, search |
 | `INDEX_BACKEND` | `mongo` | indexing: `mongo` writes the central index in MongoDB, `memory` publishes `BookProcessed` for the replicated index instead |
+| `RESYNC_GATHER_MS` | 5000 | indexing with `INDEX_BACKEND=memory`: how long to wait after a resync request so that the requests of other search instances are answered by the same resync |
 | `SEARCH_CORS_ORIGIN` | `*` | search |
 
 With `BOOK_SOURCE=gutenberg`, ingestion downloads from the `gutenberg.pglaf.org` mirror, about one request per second, because Project Gutenberg does not allow automated access to its main site.

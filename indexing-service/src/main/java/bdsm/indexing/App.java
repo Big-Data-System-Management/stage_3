@@ -5,6 +5,7 @@ import bdsm.common.datalake.TimeHierarchyDatalake;
 import bdsm.common.events.BookDownloaded;
 import bdsm.common.events.EventBus;
 import bdsm.common.events.IndexRebuildRequested;
+import bdsm.common.events.IndexResyncRequested;
 import bdsm.common.events.Publisher;
 import bdsm.common.http.ApiError;
 import bdsm.common.http.ServiceApp;
@@ -14,8 +15,10 @@ import bdsm.indexing.application.BookStore;
 import bdsm.indexing.application.IndexBook;
 import bdsm.indexing.application.IndexWriter;
 import bdsm.indexing.application.RebuildIndex;
+import bdsm.indexing.application.ResyncIndex;
 import bdsm.indexing.datalake.LocalBookStore;
 import bdsm.indexing.events.IndexingHandlers;
+import bdsm.indexing.events.ResyncHandler;
 import bdsm.indexing.index.EventIndexWriter;
 import bdsm.indexing.index.MongoDatamart;
 import io.javalin.Javalin;
@@ -48,6 +51,13 @@ public class App {
         resources.add(0, events);
         events.subscribe(BookDownloaded.class, "indexing", workers, handlers::onBookDownloaded);
         events.subscribe(IndexRebuildRequested.class, "indexing", 1, handlers::onRebuildRequested);
+        if (backend.equals("memory")) {
+            ResyncHandler resync = new ResyncHandler(new ResyncIndex(books, indexBook),
+                    new EventIndexWriter(events, Config.nodeId()), events, Config.getInt("RESYNC_GATHER_MS", 5_000));
+            resources.add(0, resync);
+            events.subscribe(IndexResyncRequested.class, "indexing", 1, resync::onResyncRequested);
+            resync.start();
+        }
         Runtime.getRuntime().addShutdownHook(new Thread(() -> resources.forEach(App::closeQuietly)));
         app.start(port);
     }

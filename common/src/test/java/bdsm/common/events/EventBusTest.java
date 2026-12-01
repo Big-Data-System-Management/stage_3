@@ -241,6 +241,16 @@ class EventBusTest {
         return condition.holds();
     }
 
+    @Test
+    void theResyncEventsAreSentAsSnakeCaseJson() {
+        assertEquals("{\"node\":\"pc1\",\"instance\":\"pc1-search-2\"}",
+                Json.GSON.toJson(new IndexResyncRequested("pc1", "pc1-search-2")));
+        assertEquals("{\"node\":\"pc2\",\"instances\":[\"pc1-search-2\",\"pc3-search-1\"]}",
+                Json.GSON.toJson(new IndexResyncCompleted("pc2", List.of("pc1-search-2", "pc3-search-1"))));
+        assertEquals(new IndexResyncCompleted("pc2", List.of("pc1-search-2")),
+                Json.GSON.fromJson("{\"node\":\"pc2\",\"instances\":[\"pc1-search-2\"]}", IndexResyncCompleted.class));
+    }
+
     private static RedeliveryPlugin redeliveryPlugin() {
         RedeliveryPolicy policy = new RedeliveryPolicy();
         policy.setMaximumRedeliveries(BROKER_REDELIVERIES);
