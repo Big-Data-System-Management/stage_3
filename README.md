@@ -325,6 +325,9 @@ Settings are read from environment variables or `-D` system properties.
 | `INDEX_BACKEND` | `mongo` | indexing: `mongo` writes the central index in MongoDB, `memory` publishes `BookProcessed` for the replicated index instead |
 | `RESYNC_GATHER_MS` | 5000 | indexing with `INDEX_BACKEND=memory`: how long to wait after a resync request so that the requests of other search instances are answered by the same resync |
 | `SEARCH_CORS_ORIGIN` | `*` | search |
+| `SNAPSHOT_BACKEND` | `folder` | search with `INDEX_BACKEND=memory`: where the replicas keep their index snapshots; `folder` in `SNAPSHOT_DIR` of each machine, `s3` in the bucket `DATALAKE_S3_BUCKET` shared by every replica, so a replica that restarts or joins loads the snapshot of another one instead of asking for a resync. `s3` uses `DATALAKE_S3_ENDPOINT`, `DATALAKE_S3_ACCESS_KEY` and `DATALAKE_S3_SECRET_KEY`, and the bucket must exist |
+| `SNAPSHOT_DIR` | `snapshots` | search with `SNAPSHOT_BACKEND=folder`: folder of the snapshots |
+| `SNAPSHOT_PREFIX` | `snapshots/` | search with `SNAPSHOT_BACKEND=s3`: key prefix of the snapshots in the bucket; the datalake only uses `ids/` and the book folders, so both can share the bucket |
 
 With `BOOK_SOURCE=gutenberg`, ingestion downloads from the `gutenberg.pglaf.org` mirror, about one request per second, because Project Gutenberg does not allow automated access to its main site.
 
