@@ -2,9 +2,14 @@ package bdsm.search.events;
 
 import bdsm.common.events.BookProcessed;
 import bdsm.common.events.EventBus;
+import bdsm.common.events.IndexResyncCompleted;
+import bdsm.common.events.IndexResyncRequested;
 import bdsm.search.replica.IndexReplica;
 import bdsm.search.replica.QueueMonitor;
+import bdsm.search.replica.ResyncRequester;
 import jakarta.jms.JMSException;
+
+import java.util.List;
 
 public final class IndexUpdates {
 
@@ -12,8 +17,15 @@ public final class IndexUpdates {
     }
 
     public static void subscribe(EventBus events, String instanceId, IndexReplica replica) throws JMSException {
-        events.subscribe(BookProcessed.class, queueGroup(instanceId), 1, (event, publisher) -> replica.apply(event));
+        String group = queueGroup(instanceId);
+        events.subscribe(BookProcessed.class, group, 1, (event, publisher) -> replica.apply(event));
+        events.subscribe(IndexResyncCompleted.class, group, 1, (event, publisher) ->
+                replica.resyncCompleted(event.instances() == null ? List.of() : event.instances()));
         replica.subscribed();
+    }
+
+    public static ResyncRequester resyncRequester(EventBus events) {
+        return instanceId -> events.publish(new IndexResyncRequested(instanceId));
     }
 
     public static QueueMonitor queueMonitor(EventBus events, String instanceId) {
