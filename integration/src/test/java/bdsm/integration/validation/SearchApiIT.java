@@ -1,5 +1,6 @@
 package bdsm.integration.validation;
 
+import bdsm.common.config.Config;
 import bdsm.integration.support.Api;
 import bdsm.integration.support.Api.Response;
 import bdsm.integration.support.Await;
@@ -18,6 +19,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class SearchApiIT {
 
@@ -31,8 +33,8 @@ class SearchApiIT {
         try (Datamart datamart = new Datamart()) {
             datamart.clear();
             Library.seed(ids);
-            Await.until("all the sample books are published", Duration.ofMinutes(3),
-                    () -> datamart.publishedBooks() == ids.size());
+            Await.until("all the sample books are searchable", Duration.ofMinutes(3),
+                    () -> ids.stream().allMatch(Api::isSearchable));
         }
     }
 
@@ -228,6 +230,8 @@ class SearchApiIT {
 
     @Test
     void aBookThatIsStillBeingIndexedIsNotVisible() {
+        assumeTrue("mongo".equals(Config.get("INDEX_BACKEND", "mongo")),
+                "Only the central index stores books that are still being indexed");
         int bookId = 999998;
         String term = "unpublishedterm";
         try (Datamart datamart = new Datamart()) {
