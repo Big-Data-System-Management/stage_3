@@ -53,19 +53,21 @@ services:
       - sh
       - -c
       - |
-        for _ in $$(seq 1 30); do
-          code=$$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 --user "$$KEY:$$SECRET" -X PUT "http://storage:7070/$$BUCKET")
-          case "$$code" in
-            200|409) echo "Bucket $$BUCKET ready"; exit 0 ;;
-          esac
-          sleep 1
+        for bucket in $$BUCKETS; do
+          ready=no
+          for _ in $$(seq 1 30); do
+            code=$$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 --user "$$KEY:$$SECRET" -X PUT "http://storage:7070/$$bucket")
+            case "$$code" in
+              200|409) echo "Bucket $$bucket ready"; ready=yes; break ;;
+            esac
+            sleep 1
+          done
+          [ "$$ready" = yes ] || { echo "Could not create bucket $$bucket" >&2; exit 1; }
         done
-        echo "Could not create bucket $$BUCKET" >&2
-        exit 1
     environment:
       KEY: ${S3_ACCESS_KEY:-stage3}
       SECRET: ${S3_SECRET_KEY:-stage3-secret}
-      BUCKET: ${S3_BUCKET:-datalake}
+      BUCKETS: ${S3_BUCKET:-datalake} results
 
 volumes:
   broker-data:
