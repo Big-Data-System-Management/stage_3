@@ -1,6 +1,7 @@
 package bdsm.search.snapshot;
 
 import bdsm.common.json.Json;
+import bdsm.common.s3.S3Clients;
 import bdsm.search.replica.SnapshotStore;
 import bdsm.search.repository.IndexSnapshot;
 import software.amazon.awssdk.core.ResponseInputStream;
@@ -48,6 +49,19 @@ public class S3SnapshotStore implements SnapshotStore, AutoCloseable {
         this.client = client;
         this.bucket = bucket;
         this.prefix = prefix;
+    }
+
+    public static S3SnapshotStore connect(String endpoint, String bucket, String accessKey, String secretKey, String prefix)
+            throws IOException {
+        S3Client client = S3Clients.create(endpoint, accessKey, secretKey);
+        try {
+            client.headBucket(request -> request.bucket(bucket));
+        } catch (SdkException e) {
+            client.close();
+            throw new IOException("Cannot use bucket " + bucket + " at " + endpoint + " for the snapshots; check that it exists: "
+                    + e.getMessage(), e);
+        }
+        return new S3SnapshotStore(client, bucket, prefix);
     }
 
     @Override

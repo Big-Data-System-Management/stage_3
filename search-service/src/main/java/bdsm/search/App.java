@@ -14,7 +14,9 @@ import bdsm.search.readiness.MongoReadinessCheck;
 import bdsm.search.replica.IndexReplica;
 import bdsm.search.replica.LocalResync;
 import bdsm.search.replica.ReplicaTicker;
+import bdsm.search.replica.SnapshotStore;
 import bdsm.search.snapshot.FolderSnapshotStore;
+import bdsm.search.snapshot.S3SnapshotStore;
 import bdsm.search.repository.BookRepository;
 import bdsm.search.repository.InMemoryIndex;
 import bdsm.search.repository.MongoBookRepository;
@@ -23,6 +25,7 @@ import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
 import io.javalin.Javalin;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,7 +85,7 @@ public class App {
         resources.add(events);
         LocalResync resync = new LocalResync();
         IndexReplica replica = new IndexReplica(index,
-                new FolderSnapshotStore(Config.getPath("SNAPSHOT_DIR", "snapshots")),
+                snapshotStore(resources),
                 IndexUpdates.queueMonitor(events, instanceId), resync, System::currentTimeMillis,
                 new IndexReplica.Settings(instanceId,
                         Config.getInt("SNAPSHOT_INTERVAL_BOOKS", 500),
@@ -100,6 +103,32 @@ public class App {
         resources.add(0, ticker);
         ticker.start();
         return index;
+    }
+
+    static SnapshotStore snapshotStore(List<AutoCloseable> resources) throws IOException {
+        String backend = Config.get("SNAPSHOT_BACKEND", "folder");
+        switch (backend) {
+            case "folder" -> {
+                return new FolderSnapshotStore(Config.getPath("SNAPSHOT_DIR", "snapshots"));
+            }
+            case "s3" -> {
+                String endpoint = required("DATALAKE_S3_ENDPOINT");
+                String bucket = Config.get("DATALAKE_S3_BUCKET", "datalake");
+                String prefix = Config.get("SNAPSHOT_PREFIX", "snapshots/");
+                S3SnapshotStore store = S3SnapshotStore.connect(endpoint, bucket,
+                        required("DATALAKE_S3_ACCESS_KEY"), required("DATALAKE_S3_SECRET_KEY"), prefix);
+                resources.add(store);
+                System.out.println("[Search] Snapshots in bucket " + bucket + " under " + prefix + " at " + endpoint);
+                return store;
+            }
+            default -> throw new IllegalArgumentException("SNAPSHOT_BACKEND must be folder or s3, got: " + backend);
+        }
+    }
+
+    private static String required(String setting) {
+        String value = Config.get(setting, null);
+        if (value == null) throw new IllegalStateException(setting + " is required when SNAPSHOT_BACKEND=s3");
+        return value;
     }
 
     private static void closeQuietly(AutoCloseable resource) {
