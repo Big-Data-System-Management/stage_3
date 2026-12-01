@@ -6,6 +6,7 @@ x-worker: &worker
   volumes:
     - datalake:/data/datalake
     - ../../sample_dataset:/app/sample_dataset:ro
+    - books:/app/books:ro
 
 x-env: &env
   JAVA_OPTS: ${SERVICE_JAVA_OPTS:--Xmx2g}
@@ -25,6 +26,13 @@ x-env: &env
   DATALAKE_S3_SECRET_KEY: ${S3_SECRET_KEY:-stage3-secret}
 
 services:
+  books:
+    image: ghcr.io/big-data-system-management/stage3-books:${BOOKS_TAG:-latest}
+    profiles: ["books"]
+    restart: "no"
+    volumes:
+      - books:/books
+
   mongo:
     image: mongo:8.3.17
     container_name: stage3-mongo
@@ -96,5 +104,6 @@ services:
       INSTANCE_ID: ${NODE_ID}-feeder-1
 
 volumes:
+  books:
   mongo-data:
   datalake:

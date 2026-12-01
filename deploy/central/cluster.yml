@@ -17,6 +17,7 @@ x-worker: &worker
   volumes:
     - datalake:/data/datalake
     - ../../sample_dataset:/app/sample_dataset:ro
+    - books:/app/books:ro
 
 x-env: &env
   JAVA_OPTS: ${SERVICE_JAVA_OPTS:--Xmx512m}
@@ -32,6 +33,13 @@ x-search-env: &search-env
   MONGO_URI: mongodb://host.docker.internal:27017,host.docker.internal:27018,host.docker.internal:27019/?replicaSet=rs0&readPreference=secondaryPreferred
 
 services:
+  books:
+    image: ghcr.io/big-data-system-management/stage3-books:${BOOKS_TAG:-latest}
+    profiles: ["books"]
+    restart: "no"
+    volumes:
+      - books:/books
+
   activemq:
     image: apache/activemq-classic:6.2.0
     container_name: stage3-activemq
@@ -126,5 +134,6 @@ services:
       INSTANCE_ID: pc3-feeder-1
 
 volumes:
+  books:
   activemq-data:
   datalake:
