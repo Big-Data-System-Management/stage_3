@@ -22,6 +22,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SortedMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,7 +36,7 @@ class ResyncHandlerTest {
     @TempDir
     Path root;
 
-    private final List<Object> sent = new ArrayList<>();
+    private final List<Object> sent = new CopyOnWriteArrayList<>();
     private final List<Object> inTransaction = new ArrayList<>();
     private BookStore books;
 
@@ -44,18 +46,71 @@ class ResyncHandlerTest {
     }
 
     @Test
-    void republishesEveryStoredBookOutsideTheTransactionAndThenConfirmsTheResyncToTheInstance() throws Exception {
+    void aRequestIsOnlyRecordedSoItsMessageIsAcknowledgedAtOnce() throws Exception {
+        store(new Book(1, "Title: One\n", "first"));
+
+        handler(books, sent::add).onResyncRequested(request("pc1-search-1"), inTransaction::add);
+
+        assertTrue(sent.isEmpty());
+        assertTrue(inTransaction.isEmpty());
+    }
+
+    @Test
+    void requestsOfSeveralInstancesAreAnsweredByOneRepublicationAndOneCompletion() throws Exception {
         store(new Book(1, "Title: One\n", "first"));
         store(new Book(2, "Title: Two\n", "second"));
-        List<Object> order = new ArrayList<>();
+        ResyncHandler handler = handler(books, sent::add);
+        handler.onResyncRequested(request("pc1-search-1"), inTransaction::add);
+        handler.onResyncRequested(request("pc2-search-1"), inTransaction::add);
+        handler.onResyncRequested(request("pc1-search-1"), inTransaction::add);
 
-        handler(books, event -> { sent.add(event); order.add(event); })
-                .onResyncRequested(new IndexResyncRequested("pc1", "pc1-search-1"), event -> { inTransaction.add(event); order.add(event); });
+        handler.resyncPending();
 
-        assertEquals(List.of(1, 2), sent.stream().map(event -> ((BookProcessed) event).bookId()).toList());
-        assertEquals(1, inTransaction.size());
-        assertEquals(List.of("pc1-search-1"), ((IndexResyncCompleted) inTransaction.get(0)).instances());
-        assertTrue(order.get(order.size() - 1) instanceof IndexResyncCompleted);
+        assertEquals(List.of(1, 2), bookIds());
+        assertEquals(List.of(new IndexResyncCompleted("pc2", List.of("pc1-search-1", "pc2-search-1"))), completions());
+        assertTrue(sent.get(sent.size() - 1) instanceof IndexResyncCompleted);
+        assertTrue(inTransaction.isEmpty());
+    }
+
+    @Test
+    void aRequestThatArrivesDuringAResyncIsAnsweredByTheNextOne() throws Exception {
+        store(new Book(1, "Title: One\n", "first"));
+        ResyncHandler[] handler = new ResyncHandler[1];
+        AtomicBoolean asked = new AtomicBoolean();
+        handler[0] = handler(books, event -> {
+            sent.add(event);
+            if (event instanceof BookProcessed && !asked.getAndSet(true)) {
+                handler[0].onResyncRequested(request("pc2-search-1"), inTransaction::add);
+            }
+        });
+        handler[0].onResyncRequested(request("pc1-search-1"), inTransaction::add);
+
+        handler[0].resyncPending();
+        handler[0].resyncPending();
+
+        assertEquals(List.of(1, 1), bookIds());
+        assertEquals(List.of(new IndexResyncCompleted("pc2", List.of("pc1-search-1")),
+                new IndexResyncCompleted("pc2", List.of("pc2-search-1"))), completions());
+    }
+
+    @Test
+    void aFailedResyncKeepsItsInstancesForTheNextAttempt() throws Exception {
+        store(new Book(1, "Title: One\n", "first"));
+        AtomicBoolean brokerDown = new AtomicBoolean(true);
+        ResyncHandler handler = handler(books, event -> {
+            if (brokerDown.get()) throw new JMSException("broker down");
+            sent.add(event);
+        });
+        handler.onResyncRequested(request("pc1-search-1"), inTransaction::add);
+
+        assertThrows(IllegalStateException.class, handler::resyncPending);
+        assertTrue(sent.isEmpty());
+
+        brokerDown.set(false);
+        handler.resyncPending();
+
+        assertEquals(List.of(1), bookIds());
+        assertEquals(List.of(new IndexResyncCompleted("pc2", List.of("pc1-search-1"))), completions());
     }
 
     @Test
@@ -74,46 +129,66 @@ class ResyncHandlerTest {
                 return locations;
             }
         };
+        ResyncHandler handler = handler(withAMissingBook, sent::add);
+        handler.onResyncRequested(request("pc1-search-1"), inTransaction::add);
 
-        handler(withAMissingBook, sent::add).onResyncRequested(new IndexResyncRequested("pc1", "pc1-search-1"), inTransaction::add);
+        handler.resyncPending();
 
-        assertEquals(List.of(1), sent.stream().map(event -> ((BookProcessed) event).bookId()).toList());
-        assertEquals(1, inTransaction.size());
+        assertEquals(List.of(1), bookIds());
+        assertEquals(1, completions().size());
     }
 
     @Test
     void withAnEmptyDatalakeTheResyncCompletesAtOnce() throws Exception {
-        handler(books, sent::add).onResyncRequested(new IndexResyncRequested("pc1", "pc1-search-1"), inTransaction::add);
+        ResyncHandler handler = handler(books, sent::add);
+        handler.onResyncRequested(request("pc1-search-1"), inTransaction::add);
 
-        assertTrue(sent.isEmpty());
-        assertEquals(List.of("pc1-search-1"), ((IndexResyncCompleted) inTransaction.get(0)).instances());
+        handler.resyncPending();
+
+        assertEquals(List.of(new IndexResyncCompleted("pc2", List.of("pc1-search-1"))), sent);
     }
 
     @Test
-    void ifABookCannotBeSentTheResyncFailsWithoutConfirmingIt() throws Exception {
+    void withoutRequestsNothingIsPublished() throws Exception {
         store(new Book(1, "Title: One\n", "first"));
-        Publisher brokerDown = event -> {
-            throw new JMSException("broker down");
-        };
+        ResyncHandler handler = handler(books, sent::add);
+        handler.onResyncRequested(request(" "), inTransaction::add);
 
-        assertThrows(IllegalStateException.class, () -> handler(books, brokerDown)
-                .onResyncRequested(new IndexResyncRequested("pc1", "pc1-search-1"), inTransaction::add));
+        handler.resyncPending();
 
-        assertTrue(inTransaction.isEmpty());
+        assertTrue(sent.isEmpty());
     }
 
     @Test
-    void aRequestWithoutAnInstanceIsIgnored() throws Exception {
+    void onceStartedItAnswersRequestsByItself() throws Exception {
         store(new Book(1, "Title: One\n", "first"));
+        try (ResyncHandler handler = handler(books, sent::add)) {
+            handler.start();
+            handler.onResyncRequested(request("pc1-search-1"), inTransaction::add);
 
-        handler(books, sent::add).onResyncRequested(new IndexResyncRequested("pc1", " "), inTransaction::add);
+            long deadline = System.currentTimeMillis() + 5_000;
+            while (completions().isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10);
+        }
 
-        assertTrue(sent.isEmpty());
-        assertTrue(inTransaction.isEmpty());
+        assertEquals(List.of(new IndexResyncCompleted("pc2", List.of("pc1-search-1"))), completions());
+    }
+
+    private static IndexResyncRequested request(String instance) {
+        return new IndexResyncRequested("pc1", instance);
     }
 
     private static ResyncHandler handler(BookStore store, Publisher direct) {
-        return new ResyncHandler(new ResyncIndex(store, new IndexBook(store, new Tokenizer())), new EventIndexWriter(direct, "pc2"));
+        Publisher completions = event -> direct.publish(new IndexResyncCompleted("pc2", ((IndexResyncCompleted) event).instances()));
+        return new ResyncHandler(new ResyncIndex(store, new IndexBook(store, new Tokenizer())),
+                new EventIndexWriter(direct, "pc2"), completions, 0);
+    }
+
+    private List<Integer> bookIds() {
+        return sent.stream().filter(BookProcessed.class::isInstance).map(event -> ((BookProcessed) event).bookId()).toList();
+    }
+
+    private List<IndexResyncCompleted> completions() {
+        return sent.stream().filter(IndexResyncCompleted.class::isInstance).map(IndexResyncCompleted.class::cast).toList();
     }
 
     private void store(Book book) throws Exception {

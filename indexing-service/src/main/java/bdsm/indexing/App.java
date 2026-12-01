@@ -52,8 +52,11 @@ public class App {
         events.subscribe(BookDownloaded.class, "indexing", workers, handlers::onBookDownloaded);
         events.subscribe(IndexRebuildRequested.class, "indexing", 1, handlers::onRebuildRequested);
         if (backend.equals("memory")) {
-            ResyncHandler resync = new ResyncHandler(new ResyncIndex(books, indexBook), new EventIndexWriter(events, Config.nodeId()));
+            ResyncHandler resync = new ResyncHandler(new ResyncIndex(books, indexBook),
+                    new EventIndexWriter(events, Config.nodeId()), events, Config.getInt("RESYNC_GATHER_MS", 5_000));
+            resources.add(0, resync);
             events.subscribe(IndexResyncRequested.class, "indexing", 1, resync::onResyncRequested);
+            resync.start();
         }
         Runtime.getRuntime().addShutdownHook(new Thread(() -> resources.forEach(App::closeQuietly)));
         app.start(port);

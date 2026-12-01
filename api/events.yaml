@@ -120,11 +120,14 @@ channels:
       Consumer group: indexing (queue Consumer.indexing.VirtualTopic.IndexResyncRequested), so one indexing instance
       handles each request. The queue exists once indexing has started; a request sent earlier is lost, so search
       sends it again after a timeout.
-      Processing: indexing publishes BookProcessed for every book in the datalake, one by one outside the transaction
-      of the request, and only then IndexResyncCompleted in that transaction. Every search instance receives the
-      books again and ignores the ones it already has, so a resync only fills gaps. A book that cannot be read is
-      skipped and logged; a book that cannot be published fails the resync.
-      Failures: the request is redelivered and the resync starts again from the first book.
+      Processing: indexing acknowledges the request at once and gathers the requests that arrive within
+      RESYNC_GATHER_MS (default 5 s), or while a resync is running, into one resync. It publishes BookProcessed for
+      every book in the datalake, and then one IndexResyncCompleted listing every gathered instance. Every search
+      instance receives the books again and ignores the ones it already has, so a resync only fills gaps. A book
+      that cannot be read is skipped and logged; a book that cannot be published fails the resync.
+      Failures: a failed resync is retried by the same indexing instance after 5 s, from the first book. If that
+      instance stops, the request is lost and search sends it again after its timeout.
+      Duplicates: a request for an instance already waiting is merged with it.
       Completion: IndexResyncCompleted lists the instance.
     subscribe:
       operationId: onIndexResyncRequested

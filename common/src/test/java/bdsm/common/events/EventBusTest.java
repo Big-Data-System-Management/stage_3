@@ -183,33 +183,6 @@ class EventBusTest {
     }
 
     @Test
-    void eventsPublishedOnTheBusFromAHandlerReachTheQueuesBeforeItsTransactionCommits() throws Exception {
-        CountDownLatch bookArrived = new CountDownLatch(1);
-        CountDownLatch handlerMayFinish = new CountDownLatch(1);
-        List<String> arrivals = new CopyOnWriteArrayList<>();
-        bus.subscribe(BookIndexed.class, "search-pc1-search-1", 1, (event, publisher) -> {
-            arrivals.add("book " + event.bookId());
-            bookArrived.countDown();
-        });
-        bus.subscribe(IndexResyncCompleted.class, "search-pc1-search-1", 1, (event, publisher) ->
-                arrivals.add("completed " + event.instances()));
-        bus.subscribe(IndexResyncRequested.class, "indexing", 1, (event, publisher) -> {
-            bus.publish(new BookIndexed(7));
-            publisher.publish(new IndexResyncCompleted(List.of(event.instance())));
-            handlerMayFinish.await(5, TimeUnit.SECONDS);
-        });
-
-        bus.publish(new IndexResyncRequested("pc1-search-1"));
-
-        assertTrue(bookArrived.await(5, TimeUnit.SECONDS));
-        assertEquals(List.of("book 7"), arrivals);
-        handlerMayFinish.countDown();
-        long deadline = System.currentTimeMillis() + 5000;
-        while (arrivals.size() < 2 && System.currentTimeMillis() < deadline) Thread.sleep(20);
-        assertEquals(List.of("book 7", "completed [pc1-search-1]"), arrivals);
-    }
-
-    @Test
     void theResyncEventsAreSentAsSnakeCaseJson() {
         assertEquals("{\"node\":\"pc1\",\"instance\":\"pc1-search-2\"}",
                 Json.GSON.toJson(new IndexResyncRequested("pc1", "pc1-search-2")));
