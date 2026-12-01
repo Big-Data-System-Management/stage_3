@@ -5,7 +5,9 @@ case "$ROLE" in
     indexing) default_port=7002 ;;
     search) default_port=7003 ;;
     feeder) default_port= ;;
-    *) echo "ROLE must be one of: ingestion, indexing, search, feeder (got '$ROLE')" >&2; exit 64 ;;
+    loadgen) exec java $JAVA_OPTS -cp /app/loadgen.jar bdsm.integration.load.ClusterLoad "$@" ;;
+    loadreport) exec java $JAVA_OPTS -cp /app/loadgen.jar bdsm.integration.load.ClusterReport "$@" ;;
+    *) echo "ROLE must be one of: ingestion, indexing, search, feeder, loadgen, loadreport (got '$ROLE')" >&2; exit 64 ;;
 esac
 
 register() {
