@@ -13,7 +13,7 @@ services:
 
   gateway:
     build: .
-    image: stage3-gateway
+    image: ghcr.io/big-data-system-management/stage3-gateway:${GATEWAY_TAG:-latest}
     container_name: stage3-gateway
     restart: unless-stopped
     depends_on:
