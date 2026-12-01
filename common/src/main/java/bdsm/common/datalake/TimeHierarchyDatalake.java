@@ -67,6 +67,12 @@ public class TimeHierarchyDatalake implements Datalake {
         return locations;
     }
 
+    @Override
+    public void checkAvailable() throws IOException {
+        Files.createDirectories(root);
+        if (!Files.isWritable(root)) throw new IOException("Datalake folder " + root.toAbsolutePath() + " is not writable");
+    }
+
     private Optional<String> locateIndexed(int bookId) {
         Optional<BookEntry> entry = index.completeEntry(bookId);
         if (entry.isEmpty()) return Optional.empty();

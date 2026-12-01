@@ -2,6 +2,8 @@ package bdsm.common.datalake;
 
 import bdsm.common.config.Config;
 import bdsm.common.model.Book;
+import bdsm.common.readiness.DatalakeReadinessCheck;
+import bdsm.common.readiness.Readiness;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -142,6 +145,20 @@ class S3DatalakeTest extends DatalakeContractTest {
         IOException error = assertThrows(IOException.class, () -> datalake.read("20260101/00", 8));
 
         assertTrue(error.getMessage().contains("20260101/00/8.body.txt"), error.getMessage());
+    }
+
+    @Test
+    void aBucketDeletedAfterStartingMakesTheDatalakeNotReady() throws Exception {
+        String other = bucket + "-gone";
+        client.createBucket(request -> request.bucket(other));
+        S3Datalake datalake = new S3Datalake(ENDPOINT, other, ACCESS_KEY, SECRET_KEY);
+        opened.add(datalake);
+        client.deleteBucket(request -> request.bucket(other));
+
+        Readiness readiness = new DatalakeReadinessCheck(datalake).check();
+
+        assertFalse(readiness.ready());
+        assertTrue(readiness.reason().contains(other), readiness.reason());
     }
 
     private void put(String key, String content) {

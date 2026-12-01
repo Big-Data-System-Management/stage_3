@@ -138,6 +138,11 @@ class ResyncHandlerTest {
                 locations.put(99, MISSING_LOCATION);
                 return locations;
             }
+
+            @Override
+            public void checkAvailable() throws IOException {
+                books.checkAvailable();
+            }
         };
         ResyncHandler handler = handler(withAMissingBook, sent::add);
         handler.onResyncRequested(request("pc1-search-1"), inTransaction::add);

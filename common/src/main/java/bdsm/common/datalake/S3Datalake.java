@@ -39,9 +39,11 @@ public class S3Datalake implements Datalake, AutoCloseable {
 
     private final S3Client client;
     private final String bucket;
+    private final String endpoint;
 
     public S3Datalake(String endpoint, String bucket, String accessKey, String secretKey) throws IOException {
         this.bucket = bucket;
+        this.endpoint = endpoint;
         this.client = S3Client.builder()
                 .endpointOverride(URI.create(endpoint))
                 .region(Region.US_EAST_1)
@@ -54,7 +56,12 @@ public class S3Datalake implements Datalake, AutoCloseable {
                 .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
                 .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
                 .build();
-        checkBucket(endpoint);
+        try {
+            checkAvailable();
+        } catch (IOException e) {
+            close();
+            throw e;
+        }
     }
 
     @Override
@@ -98,26 +105,26 @@ public class S3Datalake implements Datalake, AutoCloseable {
     }
 
     @Override
+    public void checkAvailable() throws IOException {
+        try {
+            client.headBucket(request -> request.bucket(bucket));
+        } catch (NoSuchBucketException e) {
+            throw missingBucket();
+        } catch (S3Exception e) {
+            if (e.statusCode() == 404) throw missingBucket();
+            throw new IOException("Cannot access bucket " + bucket + " at " + endpoint + ": " + e.getMessage(), e);
+        } catch (SdkException e) {
+            throw new IOException("Cannot reach the S3 datalake at " + endpoint + " (bucket " + bucket + "): " + e.getMessage(), e);
+        }
+    }
+
+    @Override
     public void close() {
         client.close();
     }
 
-    private void checkBucket(String endpoint) throws IOException {
-        try {
-            client.headBucket(request -> request.bucket(bucket));
-        } catch (NoSuchBucketException e) {
-            close();
-            throw new IOException("Bucket " + bucket + " does not exist at " + endpoint + "; create it before starting the service");
-        } catch (S3Exception e) {
-            close();
-            if (e.statusCode() == 404) {
-                throw new IOException("Bucket " + bucket + " does not exist at " + endpoint + "; create it before starting the service");
-            }
-            throw new IOException("Cannot access bucket " + bucket + " at " + endpoint + ": " + e.getMessage(), e);
-        } catch (SdkException e) {
-            close();
-            throw new IOException("Cannot reach the S3 datalake at " + endpoint + " (bucket " + bucket + "): " + e.getMessage(), e);
-        }
+    private IOException missingBucket() {
+        return new IOException("Bucket " + bucket + " does not exist at " + endpoint + "; create it before starting the service");
     }
 
     private static void addMarker(SortedMap<Integer, String> locations, String key) {

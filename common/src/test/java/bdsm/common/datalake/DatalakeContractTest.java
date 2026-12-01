@@ -1,6 +1,8 @@
 package bdsm.common.datalake;
 
 import bdsm.common.model.Book;
+import bdsm.common.readiness.DatalakeReadinessCheck;
+import bdsm.common.readiness.Readiness;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -62,5 +64,13 @@ abstract class DatalakeContractTest {
 
         assertThrows(IOException.class, () -> datalake.read(location, 2));
         assertThrows(IOException.class, () -> datalake.read("20260101/00", 1));
+    }
+
+    @Test
+    void aWorkingDatalakeIsAvailableAndReady() throws Exception {
+        Datalake datalake = open();
+
+        datalake.checkAvailable();
+        assertEquals(Readiness.ok(), new DatalakeReadinessCheck(datalake).check());
     }
 }
