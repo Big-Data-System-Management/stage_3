@@ -1,10 +1,11 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string]$Container,
+    [string[]]$Container,
     [ValidateSet('kill', 'stop', 'pause', 'disconnect')]
     [string]$Action = 'kill',
     [int]$DownSeconds = 20,
-    [string]$CheckUrl = '',
+    [string]$StartAt = '',
+    [string[]]$CheckUrl = @(),
     [int]$CheckTimeoutSeconds = 180,
     [Parameter(Mandatory = $true)]
     [string]$RunId,
@@ -21,48 +22,63 @@ $events.Add('run_id,node,container,action,event,epoch_ms')
 
 function Add-Event([string]$name) {
     $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
-    $events.Add("$RunId,$Node,$Container,$Action,$name,$now")
-    Write-Host ("{0:HH:mm:ss.fff} {1} {2} ({3})" -f [DateTimeOffset]::FromUnixTimeMilliseconds($now).LocalDateTime, $Container, $name, $Action)
+    foreach ($target in $Container) { $events.Add("$RunId,$Node,$target,$Action,$name,$now") }
+    Write-Host ("{0:HH:mm:ss.fff} {1} {2} ({3})" -f [DateTimeOffset]::FromUnixTimeMilliseconds($now).LocalDateTime, ($Container -join ','), $name, $Action)
 }
 
 function Invoke-Docker([string[]]$arguments) {
+    $ErrorActionPreference = 'Continue'
     docker @arguments | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "docker $($arguments -join ' ') failed" }
 }
 
-$networks = @()
+$networks = @{}
 if ($Action -eq 'disconnect') {
-    $networks = @((docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' $Container).Trim() -split ' ' | Where-Object { $_ })
+    foreach ($target in $Container) {
+        $networks[$target] = @((docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' $target).Trim() -split ' ' | Where-Object { $_ })
+    }
+}
+
+if ($StartAt) {
+    $at = [datetime]::ParseExact($StartAt, 'HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+    $wait = ($at - [datetime]::Now).TotalMilliseconds
+    if ($wait -lt 0) { throw "The start time $StartAt has already passed" }
+    Write-Host ("Waiting {0:N1} s until {1}" -f ($wait / 1000), $StartAt)
+    Start-Sleep -Milliseconds ([int]$wait)
 }
 
 Add-Event 'down'
 switch ($Action) {
-    'kill' { Invoke-Docker @('kill', $Container) }
-    'stop' { Invoke-Docker @('stop', $Container) }
-    'pause' { Invoke-Docker @('pause', $Container) }
-    'disconnect' { foreach ($network in $networks) { Invoke-Docker @('network', 'disconnect', '--force', $network, $Container) } }
+    'kill' { Invoke-Docker (@('kill') + $Container) }
+    'stop' { Invoke-Docker (@('stop') + $Container) }
+    'pause' { Invoke-Docker (@('pause') + $Container) }
+    'disconnect' { foreach ($target in $Container) { foreach ($network in $networks[$target]) { Invoke-Docker @('network', 'disconnect', '--force', $network, $target) } } }
 }
 Start-Sleep -Seconds $DownSeconds
 
 Add-Event 'up'
 switch ($Action) {
-    'pause' { Invoke-Docker @('unpause', $Container) }
-    'disconnect' { foreach ($network in $networks) { Invoke-Docker @('network', 'connect', $network, $Container) } }
-    default { Invoke-Docker @('start', $Container) }
+    'pause' { Invoke-Docker (@('unpause') + $Container) }
+    'disconnect' { foreach ($target in $Container) { foreach ($network in $networks[$target]) { Invoke-Docker @('network', 'connect', $network, $target) } } }
+    default { Invoke-Docker (@('start') + $Container) }
 }
 
-if ($CheckUrl) {
+if ($CheckUrl.Count -gt 0) {
     $deadline = [DateTime]::Now.AddSeconds($CheckTimeoutSeconds)
-    $healthy = $false
-    while (-not $healthy -and [DateTime]::Now -lt $deadline) {
-        try { $healthy = (Invoke-WebRequest -Uri $CheckUrl -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { Start-Sleep -Milliseconds 250 }
+    $pending = New-Object System.Collections.Generic.List[string]
+    $CheckUrl | ForEach-Object { $pending.Add($_) }
+    while ($pending.Count -gt 0 -and [DateTime]::Now -lt $deadline) {
+        foreach ($url in @($pending)) {
+            try { if ((Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200) { $pending.Remove($url) | Out-Null } } catch { }
+        }
+        if ($pending.Count -gt 0) { Start-Sleep -Milliseconds 250 }
     }
-    if ($healthy) { Add-Event 'healthy' } else { Add-Event 'not_healthy' }
+    if ($pending.Count -eq 0) { Add-Event 'healthy' } else { Add-Event 'not_healthy'; Write-Host "Still not healthy: $($pending -join ', ')" }
 }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $dir = (Resolve-Path $OutDir).Path
-$file = "$RunId-chaos-$Node-$Container.csv"
+$file = "$RunId-chaos-$Node.csv"
 Set-Content -Path (Join-Path $dir $file) -Value $events -Encoding ASCII
 
 if ($GatewayIp) {
