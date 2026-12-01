@@ -74,7 +74,8 @@ public class App {
                         Config.getInt("SNAPSHOT_INTERVAL_BOOKS", 500),
                         Config.getInt("SNAPSHOT_MAX_AGE_MS", 30_000),
                         Config.getInt("SNAPSHOT_CLOCK_MARGIN_MS", 2_000),
-                        Config.getInt("SNAPSHOT_WAIT_MS", 60_000)));
+                        Config.getInt("SNAPSHOT_WAIT_MS", 60_000),
+                        Config.getInt("RESYNC_TIMEOUT_MS", 120_000)));
         IndexUpdates.subscribe(events, instanceId, replica);
         ReplicaTicker ticker = new ReplicaTicker(() -> {
             replica.tick();

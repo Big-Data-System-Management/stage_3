@@ -97,6 +97,7 @@ class IndexReplicaTest {
 
         replica.resyncCompleted(List.of("pc1-search-1"));
         replica.tick();
+        replica.tick();
         assertTrue(replica.check().ready());
     }
 
@@ -122,7 +123,47 @@ class IndexReplicaTest {
 
         queueEmpty.set(true);
         replica.tick();
+        assertEquals(new Readiness(false, "catching up with the queue", 0, null), replica.check());
+
+        replica.tick();
         assertEquals(new Readiness(true, "ready", 0, null), replica.check());
+    }
+
+    @Test
+    void theQueueMustLookEmptyInTwoTicksInARowBecauseTheNextBookMayBeOnItsWay() throws Exception {
+        replica.subscribed();
+        replica.tick();
+        replica.resyncCompleted(List.of("pc1-search-1"));
+
+        replica.tick();
+        queueEmpty.set(false);
+        replica.tick();
+        queueEmpty.set(true);
+        replica.tick();
+        assertFalse(replica.check().ready());
+
+        replica.tick();
+        assertTrue(replica.check().ready());
+    }
+
+    @Test
+    void aSnapshotIsStampedWithTheFirstOfTheTwoEmptyChecks() throws Exception {
+        becomeReadyOnANewCluster();
+        replica.apply(processed(ALICE, "alice"));
+        replica.apply(processed(HAMLET, "hamlet"));
+        queueEmpty.set(false);
+        clock.addAndGet(1_000);
+        replica.tick();
+
+        queueEmpty.set(true);
+        long firstEmptyCheck = clock.addAndGet(1_000);
+        replica.tick();
+        assertEquals(1, store.saved.size());
+
+        clock.addAndGet(1_000);
+        replica.tick();
+        assertEquals(2, store.saved.size());
+        assertEquals(firstEmptyCheck, store.saved.get(1).takenAt());
     }
 
     @Test
@@ -202,6 +243,7 @@ class IndexReplicaTest {
 
         store.save(snapshotOf(clock.get() + MARGIN, ALICE, QUIJOTE));
         replica.tick();
+        replica.tick();
 
         assertEquals(new Readiness(true, "ready", 3, 1524), replica.check());
         assertEquals(Map.of("alice", Set.of(11)), index.findPostings(Set.of("alice")));
@@ -255,6 +297,9 @@ class IndexReplicaTest {
 
         queueEmpty.set(true);
         replica.tick();
+        assertEquals(1, store.saved.size());
+
+        replica.tick();
         assertEquals(2, store.saved.size());
         assertEquals(2, store.saved.get(1).books().size());
     }
@@ -276,6 +321,7 @@ class IndexReplicaTest {
         replica.subscribed();
         replica.tick();
         replica.resyncCompleted(List.of("pc1-search-1"));
+        replica.tick();
         replica.tick();
         assertTrue(replica.check().ready());
     }

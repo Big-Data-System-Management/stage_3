@@ -43,6 +43,8 @@ public class IndexReplica implements ReadinessCheck {
     private Long lastSnapshotAt;
     private boolean resyncDone;
     private long resyncRequestedAt;
+    private Long lastEmptyCheckAt;
+    private Long emptySince;
 
     public IndexReplica(InMemoryIndex index, SnapshotStore store, QueueMonitor queue, ResyncRequester resync,
                         LongSupplier clock, Settings settings) {
@@ -69,11 +71,13 @@ public class IndexReplica implements ReadinessCheck {
     }
 
     public synchronized void tick() throws Exception {
+        long now = clock.getAsLong();
         if (phase == Phase.WAITING_FOR_SNAPSHOT) loadSnapshot();
         if (phase == Phase.RESYNCING && !resyncDone) requestResyncAgainIfTimedOut();
         if (phase == Phase.RESYNCING && resyncDone) phase = Phase.CATCHING_UP;
-        if (phase == Phase.CATCHING_UP && queue.isEmpty()) phase = Phase.READY;
-        if (phase == Phase.READY) writeSnapshotIfDue();
+        if (phase == Phase.CATCHING_UP || phase == Phase.READY) observeQueue(now);
+        if (phase == Phase.CATCHING_UP && emptySince != null) phase = Phase.READY;
+        if (phase == Phase.READY) writeSnapshotIfDue(now);
     }
 
     @Override
@@ -106,14 +110,23 @@ public class IndexReplica implements ReadinessCheck {
         resyncRequestedAt = now;
     }
 
-    private void writeSnapshotIfDue() throws Exception {
-        long now = clock.getAsLong();
+    private void observeQueue(long checkedAt) throws Exception {
+        if (!queue.isEmpty()) {
+            lastEmptyCheckAt = null;
+            emptySince = null;
+            return;
+        }
+        emptySince = lastEmptyCheckAt;
+        lastEmptyCheckAt = checkedAt;
+    }
+
+    private void writeSnapshotIfDue(long now) throws Exception {
         boolean enoughBooks = booksSinceSnapshot.get() >= settings.snapshotIntervalBooks();
         boolean tooOld = lastSnapshotAt == null || now - lastSnapshotAt >= settings.snapshotMaxAgeMs();
         if (!enoughBooks && !tooOld) return;
-        if (!queue.isEmpty()) return;
+        if (emptySince == null) return;
         int pending = booksSinceSnapshot.get();
-        store.save(index.snapshot(settings.instanceId(), now));
+        store.save(index.snapshot(settings.instanceId(), emptySince));
         booksSinceSnapshot.addAndGet(-pending);
         lastSnapshotAt = now;
     }

@@ -24,7 +24,7 @@ class LocalResyncTest {
 
     private final LocalResync resync = new LocalResync();
     private final IndexReplica replica = new IndexReplica(new InMemoryIndex(), NO_SNAPSHOTS, () -> true,
-            resync, () -> 100_000L, new IndexReplica.Settings("pc1-search-1", 500, 60_000, 5_000, 60_000));
+            resync, () -> 100_000L, new IndexReplica.Settings("pc1-search-1", 500, 60_000, 5_000, 60_000, 120_000));
 
     @Test
     void aNewClusterWithoutSnapshotsBecomesReadyAlthoughIndexingCannotResyncYet() throws Exception {
@@ -33,6 +33,7 @@ class LocalResyncTest {
         assertEquals(new Readiness(false, "resynchronizing with indexing", 0, null), replica.check());
 
         resync.completeIfRequested(replica);
+        replica.tick();
         replica.tick();
 
         assertEquals(new Readiness(true, "ready", 0, null), replica.check());
@@ -45,6 +46,7 @@ class LocalResyncTest {
         resync.completeIfRequested(replica);
         replica.tick();
         resync.completeIfRequested(replica);
+        replica.tick();
         replica.tick();
 
         assertEquals(new Readiness(true, "ready", 0, null), replica.check());

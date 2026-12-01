@@ -40,6 +40,7 @@ public class EventBus implements Publisher, AutoCloseable {
     public EventBus(String brokerUrl, int queuePrefetch) throws JMSException {
         ActiveMQConnectionFactory factory = new ActiveMQConnectionFactory(reconnecting(brokerUrl));
         factory.getPrefetchPolicy().setQueuePrefetch(queuePrefetch);
+        factory.getPrefetchPolicy().setQueueBrowserPrefetch(1);
         RedeliveryPolicy policy = factory.getRedeliveryPolicy();
         policy.setMaximumRedeliveries(0);
         policy.setInitialRedeliveryDelay(0);
