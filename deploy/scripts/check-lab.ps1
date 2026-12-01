@@ -32,6 +32,13 @@ if ($version) {
     $info = docker info --format '{{.KernelVersion}}|{{.NCPU}}|{{.MemTotal}}' 2>$null
     $kernel, $cpus, $memory = $info -split '\|'
     Add-Check 'Docker resources' ([long]$memory -ge 6GB) ("kernel $kernel, $cpus CPUs, {0:N1} GB" -f ([long]$memory / 1GB))
+    $gb = [long]$memory / 1GB
+    $cache = [math]::Max(0.25, [math]::Round([math]::Min(1.0, ($gb - 1) * 0.15) * 4) / 4)
+    $budget = [math]::Max(1, $gb - 1.5 - $cache)
+    $searchMb = [math]::Max(256, [math]::Floor($budget * 0.4 / 1.3 * 4) * 256)
+    $otherMb = [math]::Max(256, [math]::Floor($budget * 0.2 / 1.3 * 4) * 256)
+    $memoryPlan = '-MongoCacheGB {0} -ServiceJavaOpts -Xmx{1}m -SearchJavaOpts -Xmx{2}m' -f $cache.ToString([Globalization.CultureInfo]::InvariantCulture), $otherMb, $searchMb
+    Add-Check 'Memory plan' $true "for mongo + 3 services in $([math]::Round($gb, 1)) GB: $memoryPlan"
     $compose = docker compose version --short 2>$null
     Add-Check 'Docker Compose' ($LASTEXITCODE -eq 0) "version $compose"
 }

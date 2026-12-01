@@ -14,6 +14,7 @@ param(
     [string]$SearchJavaOpts = '-Xmx3g',
     [string]$ServiceJavaOpts = '-Xmx2g',
     [int]$SnapshotWaitMs = 60000,
+    [double]$MongoCacheGB = 1,
     [string]$SearchCheckPath = '/status',
     [switch]$InitReplicaSet,
     [switch]$NoPull
@@ -52,6 +53,7 @@ $values = [ordered]@{
     SEARCH_JAVA_OPTS = $SearchJavaOpts
     SEARCH_CHECK_PATH = $SearchCheckPath
     SNAPSHOT_WAIT_MS = $SnapshotWaitMs
+    MONGO_CACHE_GB = $MongoCacheGB.ToString([Globalization.CultureInfo]::InvariantCulture)
     BOOK_SOURCE = '/app/books'
 }
 if ($MongoMembers.Count -gt 0) { $values['MONGO_MEMBERS'] = ($MongoMembers -join ',') }

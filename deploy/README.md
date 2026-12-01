@@ -43,6 +43,8 @@ Check every PC first. It reports Docker, the kernel, memory, the lab address, th
 .\deploy\scripts\check-lab.ps1 -GatewayIp 10.22.146.10 -Peers 10.22.146.11,10.22.146.12
 ```
 
+The memory that matters is the memory of the Docker Desktop VM, which `check-lab.ps1` prints, often half of the PC. By default MongoDB takes half of it for its cache and each Java service may grow to 2 GB, which does not fit in 8 GB next to three services. `check-lab.ps1` prints a memory plan for that PC, for example `-MongoCacheGB 1 -ServiceJavaOpts -Xmx768m -SearchJavaOpts -Xmx1792m` for 8 GB, and those values go to `start-node.ps1` as they are.
+
 Central design, in this order:
 
 ```
@@ -73,6 +75,8 @@ Every client PC runs the same command with the same run id and start time. The l
 ```
 
 `collect-results.ps1` downloads the files of the run and writes `summary.csv`, with the global p50, p95 and p99 over the raw latencies of all clients, and `timeline.csv`, with requests, errors and p95 per second. The clocks must agree for the timeline and the start time; `check-lab.ps1` warns above 5 s.
+
+Every request sent inside the window is counted, also when its answer arrives after the window ends, so a request that hangs at the end shows up as slow or as an error (status 0 after the 30 s timeout). The load model is closed: each simulated user waits for its answer before sending the next request. When the system slows down, the clients also send less, so the throughput falls instead of a queue growing. The report has to say this next to the numbers.
 
 ## Failures
 
@@ -108,10 +112,10 @@ The lab session lasts two hours, so the plan takes 70 minutes and leaves the res
 
 50 to 60 min: 2,000 books again, integrity check, the same benchmarks as for central.
 
-60 to 70 min: replicated failures: kill one search, restart all of them with `SNAPSHOT_WAIT_MS=10000`, integrity check, then collect every run.
+60 to 70 min: replicated failures: kill one search, restart all of them with `SNAPSHOT_WAIT_MS=10000` (each one asks for a resync, see the known limits), integrity check, then collect every run.
 
 ## Known limits
 
 The datalake is still a Docker volume of each PC. Until the S3 datalake exists, ingestion and indexing have to run on the same PC, or indexing will not find the books another PC downloaded. The compose files already pass the S3 settings with `DATALAKE_BACKEND=s3`.
 
-The snapshots of the replicated design are kept in a volume of each PC, which works for a search instance that restarts on the same PC. A new instance on another PC needs the snapshots in the shared storage.
+A search instance of the replicated design that restarts cannot rely on its own snapshot, even on the same PC. The books it applied after its last snapshot were already acknowledged to the broker, so they are not in its queue anymore. It waits `SNAPSHOT_WAIT_MS` for a newer snapshot and then asks indexing for a resync. In the tests it came back in 12 s with every book only because the resync is still simulated; with the real resync events every restart makes indexing send the 2,020 books again. For the step where all search instances restart at once, indexing will answer all the requests with a single resend.
