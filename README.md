@@ -303,6 +303,7 @@ Settings are read from environment variables or `-D` system properties.
 | `BOOK_SOURCE` | `gutenberg` | ingestion; a folder such as `sample_dataset` reads books offline |
 | `MONGO_URI` | `mongodb://localhost:27017` | indexing, search |
 | `MONGO_DATABASE` | `search_engine` | indexing, search |
+| `INDEX_BACKEND` | `mongo` | indexing: `mongo` writes the central index in MongoDB, `memory` publishes `BookProcessed` for the replicated index instead |
 | `SEARCH_CORS_ORIGIN` | `*` | search |
 
 With `BOOK_SOURCE=gutenberg`, ingestion downloads from the `gutenberg.pglaf.org` mirror, about one request per second, because Project Gutenberg does not allow automated access to its main site.
