@@ -2,7 +2,8 @@ package bdsm.search.events;
 
 import bdsm.common.events.BookProcessed;
 import bdsm.common.events.EventBus;
-import bdsm.search.repository.InMemoryIndex;
+import bdsm.search.replica.IndexReplica;
+import bdsm.search.replica.QueueMonitor;
 import jakarta.jms.JMSException;
 
 public final class IndexUpdates {
@@ -10,8 +11,13 @@ public final class IndexUpdates {
     private IndexUpdates() {
     }
 
-    public static void subscribe(EventBus events, String instanceId, InMemoryIndex index) throws JMSException {
-        events.subscribe(BookProcessed.class, queueGroup(instanceId), 1, (event, publisher) -> index.apply(event));
+    public static void subscribe(EventBus events, String instanceId, IndexReplica replica) throws JMSException {
+        events.subscribe(BookProcessed.class, queueGroup(instanceId), 1, (event, publisher) -> replica.apply(event));
+        replica.subscribed();
+    }
+
+    public static QueueMonitor queueMonitor(EventBus events, String instanceId) {
+        return () -> events.isQueueEmpty(BookProcessed.class, queueGroup(instanceId));
     }
 
     public static String requireInstanceId(String instanceId) {
