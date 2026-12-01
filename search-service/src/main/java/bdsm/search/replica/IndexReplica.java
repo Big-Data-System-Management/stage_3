@@ -6,18 +6,21 @@ import bdsm.search.readiness.Readiness;
 import bdsm.search.readiness.ReadinessCheck;
 import bdsm.search.repository.IndexSnapshot;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
 public class IndexReplica implements ReadinessCheck {
 
-    public record Settings(String instanceId, int snapshotIntervalBooks, long snapshotMaxAgeMs, long clockMarginMs) {
+    public record Settings(String instanceId, int snapshotIntervalBooks, long snapshotMaxAgeMs, long clockMarginMs,
+                           long snapshotWaitMs, long resyncTimeoutMs) {
     }
 
     private enum Phase {
         SUBSCRIBING("subscribing to index updates"),
         WAITING_FOR_SNAPSHOT("waiting for a snapshot newer than the queue"),
+        RESYNCING("resynchronizing with indexing"),
         CATCHING_UP("catching up with the queue"),
         READY("ready");
 
@@ -31,17 +34,22 @@ public class IndexReplica implements ReadinessCheck {
     private final InMemoryIndex index;
     private final SnapshotStore store;
     private final QueueMonitor queue;
+    private final ResyncRequester resync;
     private final LongSupplier clock;
     private final Settings settings;
     private final AtomicInteger booksSinceSnapshot = new AtomicInteger();
     private volatile Phase phase = Phase.SUBSCRIBING;
     private long subscribedAt;
     private Long lastSnapshotAt;
+    private boolean resyncDone;
+    private long resyncRequestedAt;
 
-    public IndexReplica(InMemoryIndex index, SnapshotStore store, QueueMonitor queue, LongSupplier clock, Settings settings) {
+    public IndexReplica(InMemoryIndex index, SnapshotStore store, QueueMonitor queue, ResyncRequester resync,
+                        LongSupplier clock, Settings settings) {
         this.index = index;
         this.store = store;
         this.queue = queue;
+        this.resync = resync;
         this.clock = clock;
         this.settings = settings;
     }
@@ -56,8 +64,14 @@ public class IndexReplica implements ReadinessCheck {
         phase = Phase.WAITING_FOR_SNAPSHOT;
     }
 
+    public synchronized void resyncCompleted(Collection<String> instances) {
+        if (phase == Phase.RESYNCING && instances.contains(settings.instanceId())) resyncDone = true;
+    }
+
     public synchronized void tick() throws Exception {
         if (phase == Phase.WAITING_FOR_SNAPSHOT) loadSnapshot();
+        if (phase == Phase.RESYNCING && !resyncDone) requestResyncAgainIfTimedOut();
+        if (phase == Phase.RESYNCING && resyncDone) phase = Phase.CATCHING_UP;
         if (phase == Phase.CATCHING_UP && queue.isEmpty()) phase = Phase.READY;
         if (phase == Phase.READY) writeSnapshotIfDue();
     }
@@ -70,12 +84,26 @@ public class IndexReplica implements ReadinessCheck {
 
     private void loadSnapshot() throws Exception {
         Optional<IndexSnapshot> latest = store.latest();
-        if (latest.isEmpty()) {
-            phase = Phase.CATCHING_UP;
-        } else if (latest.get().takenAt() >= subscribedAt + settings.clockMarginMs()) {
+        if (latest.isPresent() && latest.get().takenAt() >= subscribedAt + settings.clockMarginMs()) {
             index.restore(latest.get());
             phase = Phase.CATCHING_UP;
+            return;
         }
+        boolean waitedEnough = clock.getAsLong() - subscribedAt >= settings.snapshotWaitMs();
+        if (latest.isPresent() && !waitedEnough) return;
+        resync.requestResync(settings.instanceId());
+        resyncRequestedAt = clock.getAsLong();
+        latest.ifPresent(index::restore);
+        phase = Phase.RESYNCING;
+    }
+
+    private void requestResyncAgainIfTimedOut() throws Exception {
+        long now = clock.getAsLong();
+        if (now - resyncRequestedAt < settings.resyncTimeoutMs()) return;
+        System.err.printf("[Search] Instance %s got no answer to its resync in %d ms, asking again%n",
+                settings.instanceId(), settings.resyncTimeoutMs());
+        resync.requestResync(settings.instanceId());
+        resyncRequestedAt = now;
     }
 
     private void writeSnapshotIfDue() throws Exception {

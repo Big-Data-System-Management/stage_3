@@ -4,7 +4,12 @@ import bdsm.common.json.Json;
 import bdsm.search.replica.SnapshotStore;
 import bdsm.search.repository.IndexSnapshot;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -18,10 +23,14 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import java.util.zip.Deflater;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 public class FolderSnapshotStore implements SnapshotStore {
 
-    private static final Pattern FILE_NAME = Pattern.compile("index-(\\d{13})-(.+)\\.json");
+    private static final Pattern FILE_NAME = Pattern.compile("index-(\\d{13})-(.+)\\.json\\.gz");
+    private static final int BUFFER_BYTES = 1 << 16;
 
     private final Path directory;
 
@@ -33,9 +42,10 @@ public class FolderSnapshotStore implements SnapshotStore {
     public void save(IndexSnapshot snapshot) throws IOException {
         Files.createDirectories(directory);
         String instance = snapshot.instance().replaceAll("[^A-Za-z0-9_-]", "-");
-        String fileName = String.format(Locale.ROOT, "index-%013d-%s.json", snapshot.takenAt(), instance);
+        String fileName = String.format(Locale.ROOT, "index-%013d-%s.json.gz", snapshot.takenAt(), instance);
         Path temporary = directory.resolve(fileName + ".tmp");
-        try (Writer writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
+        try (Writer writer = new BufferedWriter(new OutputStreamWriter(
+                new FastGzipOutputStream(Files.newOutputStream(temporary)), StandardCharsets.UTF_8), BUFFER_BYTES)) {
             Json.GSON.toJson(snapshot, writer);
         }
         Files.move(temporary, directory.resolve(fileName), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
@@ -46,8 +56,17 @@ public class FolderSnapshotStore implements SnapshotStore {
     public Optional<IndexSnapshot> latest() throws IOException {
         Optional<Path> newest = snapshotFiles().stream().max(Comparator.comparing(file -> file.getFileName().toString()));
         if (newest.isEmpty()) return Optional.empty();
-        try (Reader reader = Files.newBufferedReader(newest.get(), StandardCharsets.UTF_8)) {
+        try (Reader reader = new BufferedReader(new InputStreamReader(
+                new GZIPInputStream(Files.newInputStream(newest.get()), BUFFER_BYTES), StandardCharsets.UTF_8), BUFFER_BYTES)) {
             return Optional.of(Json.GSON.fromJson(reader, IndexSnapshot.class));
+        }
+    }
+
+    private static final class FastGzipOutputStream extends GZIPOutputStream {
+
+        private FastGzipOutputStream(OutputStream out) throws IOException {
+            super(out, BUFFER_BYTES);
+            def.setLevel(Deflater.BEST_SPEED);
         }
     }
 
