@@ -39,7 +39,7 @@ jobs:
             -e ROOT_ACCESS_KEY=stage3 -e ROOT_SECRET_KEY=stage3-secret \
             --tmpfs /data versity/versitygw:v1.11.0 --port :7070 posix /data
           for _ in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 --user stage3:stage3-secret http://localhost:7070/)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 --user stage3:stage3-secret http://localhost:7070/ || true)
             if [ "$code" = 200 ]; then
               exit 0
             fi
