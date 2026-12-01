@@ -6,7 +6,6 @@ import bdsm.common.events.BookRequested;
 import bdsm.common.events.Publisher;
 import bdsm.common.model.Book;
 import bdsm.ingestion.source.BookSource;
-import bdsm.ingestion.storage.TimeHierarchyBookLocator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -58,7 +57,11 @@ class IngestionHandlerTest {
     }
 
     private IngestionHandler handlerWith(BookSource source) throws IOException {
-        return new IngestionHandler(new TimeHierarchyDatalake(root), new TimeHierarchyBookLocator(root), source);
+        return new IngestionHandler(new TimeHierarchyDatalake(root), source);
+    }
+
+    private List<Integer> storedIds() throws IOException {
+        return List.copyOf(new TimeHierarchyDatalake(root).locations().keySet());
     }
 
     @Test
@@ -71,7 +74,7 @@ class IngestionHandlerTest {
         BookDownloaded event = (BookDownloaded) publisher.events.get(0);
         assertEquals(5, event.bookId());
         assertTrue(event.path().matches("\\d{8}/\\d{2}"), event.path());
-        assertEquals(new Book(5, "Title: Pi", "3.14159"), TimeHierarchyDatalake.readFrom(root.resolve(event.path()), 5));
+        assertEquals(new Book(5, "Title: Pi", "3.14159"), new TimeHierarchyDatalake(root).read(event.path(), 5));
     }
 
     @Test
@@ -86,7 +89,7 @@ class IngestionHandlerTest {
         assertEquals(1, source.calls.get());
         assertEquals(2, publisher.events.size());
         assertEquals(publisher.events.get(0), publisher.events.get(1));
-        assertEquals(List.of(5), new TimeHierarchyBookLocator(root).list());
+        assertEquals(List.of(5), storedIds());
     }
 
     @Test
@@ -96,7 +99,7 @@ class IngestionHandlerTest {
         handlerWith(id -> Optional.empty()).handle(new BookRequested(404), publisher);
 
         assertTrue(publisher.events.isEmpty());
-        assertTrue(new TimeHierarchyBookLocator(root).list().isEmpty());
+        assertTrue(storedIds().isEmpty());
     }
 
     @Test
@@ -106,7 +109,7 @@ class IngestionHandlerTest {
         handlerWith(id -> Optional.of("plain text without markers")).handle(new BookRequested(6), publisher);
 
         assertTrue(publisher.events.isEmpty());
-        assertTrue(new TimeHierarchyBookLocator(root).list().isEmpty());
+        assertTrue(storedIds().isEmpty());
     }
 
     @Test
@@ -119,7 +122,7 @@ class IngestionHandlerTest {
         assertThrows(IOException.class, () -> handler.handle(new BookRequested(7), publisher));
 
         assertTrue(publisher.events.isEmpty());
-        assertTrue(new TimeHierarchyBookLocator(root).list().isEmpty());
+        assertTrue(storedIds().isEmpty());
     }
 
     @Test
@@ -167,6 +170,6 @@ class IngestionHandlerTest {
 
         assertEquals(1, source.calls.get());
         assertEquals(workers, publisher.events.size());
-        assertEquals(List.of(9), new TimeHierarchyBookLocator(root).list());
+        assertEquals(List.of(9), storedIds());
     }
 }

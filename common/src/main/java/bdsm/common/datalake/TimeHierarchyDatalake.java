@@ -8,28 +8,31 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Map;
 import java.util.Optional;
 import java.util.SortedMap;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Stream;
+
+import static bdsm.common.datalake.TimeHierarchyScanner.BODY_SUFFIX;
+import static bdsm.common.datalake.TimeHierarchyScanner.HEADER_SUFFIX;
 
 public class TimeHierarchyDatalake implements Datalake {
 
-    private static final String HEADER_SUFFIX = ".header.txt";
-    private static final String BODY_SUFFIX = ".body.txt";
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH");
 
     private final Path root;
-    private final Map<Integer, String> bookLocations = new ConcurrentHashMap<>();
+    private final TimeHierarchyScanner scanner;
+    private final BookIndex index;
+    private final TimeHierarchyIndexSynchronizer synchronizer;
 
     public TimeHierarchyDatalake(Path root) throws IOException {
         this.root = root;
-        scan();
+        this.scanner = new TimeHierarchyScanner(root);
+        this.index = new BookIndex();
+        this.synchronizer = new TimeHierarchyIndexSynchronizer(scanner, index);
+        synchronizer.rebuild();
     }
 
     public Path root() {
@@ -37,12 +40,7 @@ public class TimeHierarchyDatalake implements Datalake {
     }
 
     public void scan() throws IOException {
-        if (!Files.isDirectory(root)) return;
-        try (Stream<Path> files = Files.walk(root)) {
-            files.filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().endsWith(BODY_SUFFIX))
-                    .forEach(this::register);
-        }
+        synchronizer.refreshAll();
     }
 
     @Override
@@ -52,34 +50,36 @@ public class TimeHierarchyDatalake implements Datalake {
         Files.createDirectories(directory);
         writeAtomically(directory.resolve(book.id() + HEADER_SUFFIX), book.header());
         writeAtomically(directory.resolve(book.id() + BODY_SUFFIX), book.body());
-        String location = relative(directory);
-        bookLocations.put(book.id(), location);
-        return location;
+        return scanner.relative(directory);
     }
 
     @Override
     public Optional<String> locate(int bookId) throws IOException {
-        if (!bookLocations.containsKey(bookId)) scan();
-        return Optional.ofNullable(bookLocations.get(bookId));
+        Optional<String> indexed = locateIndexed(bookId);
+        if (indexed.isPresent()) return indexed;
+        synchronizer.refreshRecent();
+        return locateIndexed(bookId);
     }
 
     @Override
     public Book read(String location, int bookId) throws IOException {
-        return readFrom(root.resolve(location), bookId);
+        return readFrom(scanner.resolve(location), bookId);
     }
 
     @Override
     public SortedMap<Integer, String> locations() throws IOException {
-        scan();
-        return new TreeMap<>(bookLocations);
+        synchronizer.refreshAll();
+        SortedMap<Integer, String> locations = new TreeMap<>();
+        for (int bookId : index.completeIds()) index.completeEntry(bookId).ifPresent(entry -> locations.put(bookId, entry.folder()));
+        return locations;
     }
 
     public SortedSet<Integer> bookIds() {
-        return new TreeSet<>(bookLocations.keySet());
+        return new TreeSet<>(index.completeIds());
     }
 
     public Optional<Path> directory(int bookId) {
-        return Optional.ofNullable(bookLocations.get(bookId)).map(root::resolve);
+        return index.completeEntry(bookId).map(entry -> scanner.resolve(entry.folder()));
     }
 
     public static Book readFrom(Path directory, int bookId) throws IOException {
@@ -88,16 +88,13 @@ public class TimeHierarchyDatalake implements Datalake {
         return new Book(bookId, header, body);
     }
 
-    private void register(Path bodyFile) {
-        String name = bodyFile.getFileName().toString();
-        try {
-            bookLocations.put(Integer.parseInt(name.substring(0, name.length() - BODY_SUFFIX.length())), relative(bodyFile.getParent()));
-        } catch (NumberFormatException ignored) {
-        }
-    }
-
-    private String relative(Path directory) {
-        return root.relativize(directory).toString().replace('\\', '/');
+    private Optional<String> locateIndexed(int bookId) {
+        Optional<BookEntry> entry = index.completeEntry(bookId);
+        if (entry.isEmpty()) return Optional.empty();
+        String folder = entry.get().folder();
+        if (scanner.hasCompleteBook(folder, bookId)) return Optional.of(folder);
+        index.discard(entry.get());
+        return Optional.empty();
     }
 
     private static void writeAtomically(Path target, String content) throws IOException {

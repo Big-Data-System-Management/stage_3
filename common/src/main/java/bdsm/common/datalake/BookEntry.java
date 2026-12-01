@@ -1,4 +1,4 @@
-package bdsm.ingestion.storage;
+package bdsm.common.datalake;
 
 record BookEntry(int id, String folder, BookFiles files) {
 

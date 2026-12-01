@@ -75,7 +75,7 @@ stage_3/
 ├── docker-compose.yml       MongoDB 8.3.17 and ActiveMQ 6.2.0
 ├── common/                  Shared code: config, datalake, events and broker client, HTTP, JSON, model, tokenizer
 ├── feeder/                  Command-line tool that publishes BookRequested and IndexRebuildRequested
-├── ingestion-service/       api, events, source (Gutenberg download and split), storage (datalake locator)
+├── ingestion-service/       api, events, source (Gutenberg download and split)
 ├── indexing-service/        api, events, index (MongoDB datamart), metadata (header parser)
 ├── search-service/          api, query, repository (MongoDB reads)
 ├── integration/             Validation tests (*IT) and load tools (load generator, pipeline probe)

@@ -3,7 +3,6 @@ package bdsm.ingestion.api;
 import bdsm.common.datalake.TimeHierarchyDatalake;
 import bdsm.common.http.ServiceApp;
 import bdsm.common.model.Book;
-import bdsm.ingestion.storage.TimeHierarchyBookLocator;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.javalin.Javalin;
@@ -38,7 +37,7 @@ class IngestionControllerTest {
     @BeforeEach
     void startServer() throws Exception {
         app = ServiceApp.create(SERVICE_NAME, TEST_THREADS);
-        new IngestionController(new TimeHierarchyBookLocator(root)).register(app);
+        new IngestionController(new TimeHierarchyDatalake(root)).register(app);
         app.start(0);
     }
 
