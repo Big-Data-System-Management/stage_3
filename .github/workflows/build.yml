@@ -33,6 +33,21 @@ jobs:
           docker logs mongodb
           exit 1
 
+      - name: Start the S3 storage
+        run: |
+          docker run -d --name storage -p 7070:7070 \
+            -e ROOT_ACCESS_KEY=stage3 -e ROOT_SECRET_KEY=stage3-secret \
+            --tmpfs /data versity/versitygw:v1.11.0 --port :7070 posix /data
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 --user stage3:stage3-secret http://localhost:7070/)
+            if [ "$code" = 200 ]; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs storage
+          exit 1
+
       - run: mvn -B clean package
 
       - run: mvn -B -Pintegration -DskipTests package
