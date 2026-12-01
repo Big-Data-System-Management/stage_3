@@ -305,6 +305,7 @@ Settings are read from environment variables or `-D` system properties.
 | `INGESTION_WORKERS` / `INDEXING_WORKERS` | 1 / 2 | event consumers per process |
 | `BROKER_URL` | `tcp://localhost:61616` | every module that uses the broker; a plain `tcp://host:port` is used as `failover:(tcp://host:port)`, so the services reconnect by themselves after the broker restarts, while a service started without a broker still fails at once |
 | `NODE_ID` | hostname | every module that publishes events; name of the machine, sent as `node` in every event |
+| `INSTANCE_ID` | hostname | every module; name of this replica of a service, for example `pc1-search-2`; must be unique in the cluster |
 | `QUEUE_PREFETCH` | 1 | messages each consumer reserves in advance |
 | `DATALAKE_BACKEND` | `local` | ingestion, indexing: `local` keeps the books in folders under `DATALAKE_PATH`, `s3` keeps them in an S3 bucket shared by every machine |
 | `DATALAKE_PATH` | `datalake` | ingestion, indexing, with the `local` backend |
