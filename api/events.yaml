@@ -252,4 +252,3 @@ components:
             description: INSTANCE_ID of every search instance whose request this resync answers
             items: {type: string}
             example: [pc5-search-1]
-            example: pc4
