@@ -166,7 +166,7 @@ components:
           book_id: {type: integer, example: 11}
           path:
             type: string
-            description: Folder of the book relative to the datalake root (DATALAKE_PATH)
+            description: "location of the book in the datalake: a folder relative to DATALAKE_PATH with the local backend, a key prefix with s3"
             example: 20261028/10
           node:
             type: string
