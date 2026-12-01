@@ -119,7 +119,7 @@ The services coordinate by choreography through an ActiveMQ broker: there is no 
 
 | Module | Port | Responsibility |
 |---|---|---|
-| `common` | - | Shared code: model, events and broker client, tokenizer, datalake (time hierarchy), HTTP helpers, configuration |
+| `common` | - | Shared code: model, events and broker client, tokenizer, datalake (local time hierarchy or S3), HTTP helpers, configuration |
 | `feeder` | - | Command-line tool that publishes `BookRequested` and `IndexRebuildRequested` |
 | `ingestion-service` | 7001 | Consumes `BookRequested`, downloads the book, stores header and body in the datalake, publishes `BookDownloaded` |
 | `indexing-service` | 7002 | Consumes `BookDownloaded`, extracts metadata, updates the inverted index in MongoDB, publishes `BookIndexed`; consumes `IndexRebuildRequested` |
@@ -161,7 +161,7 @@ Consumed by the services, through the broker. Contract: [`api/events.yaml`](api/
 | Event | Producer | Consumer | Payload |
 |---|---|---|---|
 | `BookRequested` | feeder | ingestion | `{"book_id": 11, "node": "pc4"}` |
-| `BookDownloaded` | ingestion | indexing | `{"book_id": 11, "path": "20261028/10", "node": "pc1"}`, folder relative to `DATALAKE_PATH` |
+| `BookDownloaded` | ingestion | indexing | `{"book_id": 11, "path": "20261028/10", "node": "pc1"}`, location of the book in the datalake: a folder relative to `DATALAKE_PATH` with the local backend, a key prefix with s3 |
 | `BookIndexed` | indexing | none yet | `{"book_id": 11, "node": "pc2"}` |
 | `IndexRebuildRequested` | feeder | indexing | `{"node": "pc4"}` |
 
@@ -205,7 +205,13 @@ With [Docker Desktop](https://www.docker.com/products/docker-desktop/) running, 
 docker compose up -d
 ```
 
-This starts MongoDB 8.3.17 and ActiveMQ 6.2.0. Stop them with `docker compose down`. Data is kept in Docker volumes between runs; `docker compose down -v` deletes it. The ActiveMQ web console is at `http://localhost:8161` (user `admin`, password `admin`). ActiveMQ uses [`docker/activemq/activemq.xml`](docker/activemq/activemq.xml), which turns on the redelivery plugin; every broker of the project must use that file.
+This starts MongoDB 8.3.17, ActiveMQ 6.2.0 and an S3 server (versitygw v1.11.0) on port 7070, with access key `stage3` and secret key `stage3-secret`. Stop them with `docker compose down`. Data is kept in Docker volumes between runs; `docker compose down -v` deletes it. The ActiveMQ web console is at `http://localhost:8161` (user `admin`, password `admin`). ActiveMQ uses [`docker/activemq/activemq.xml`](docker/activemq/activemq.xml), which turns on the redelivery plugin; every broker of the project must use that file.
+
+The S3 tests of `common` create their own buckets in that server, and are skipped if it is not running; `DATALAKE_S3_TEST_ENDPOINT` points them to another one. To run the services with `DATALAKE_BACKEND=s3`, create the bucket first:
+
+```bash
+curl --aws-sigv4 aws:amz:us-east-1:s3 --user stage3:stage3-secret -X PUT http://localhost:7070/datalake
+```
 
 ### MongoDB as a replica set
 
@@ -297,7 +303,11 @@ Settings are read from environment variables or `-D` system properties.
 | `BROKER_URL` | `tcp://localhost:61616` | every module that uses the broker; a plain `tcp://host:port` is used as `failover:(tcp://host:port)`, so the services reconnect by themselves after the broker restarts, while a service started without a broker still fails at once |
 | `NODE_ID` | hostname | every module that publishes events; name of the machine, sent as `node` in every event |
 | `QUEUE_PREFETCH` | 1 | messages each consumer reserves in advance |
-| `DATALAKE_PATH` | `datalake` | ingestion, indexing |
+| `DATALAKE_BACKEND` | `local` | ingestion, indexing: `local` keeps the books in folders under `DATALAKE_PATH`, `s3` keeps them in an S3 bucket shared by every machine |
+| `DATALAKE_PATH` | `datalake` | ingestion, indexing, with the `local` backend |
+| `DATALAKE_S3_ENDPOINT` | none, required with `s3` | ingestion, indexing: URL of the S3 server, such as `http://localhost:7070` |
+| `DATALAKE_S3_BUCKET` | `datalake` | ingestion, indexing: bucket of the books; it must exist before the services start |
+| `DATALAKE_S3_ACCESS_KEY` / `DATALAKE_S3_SECRET_KEY` | none, required with `s3` | ingestion, indexing: S3 credentials |
 | `BOOK_SOURCE` | `gutenberg` | ingestion; a folder such as `sample_dataset` reads books offline |
 | `MONGO_URI` | `mongodb://localhost:27017` | indexing, search |
 | `MONGO_DATABASE` | `search_engine` | indexing, search |
