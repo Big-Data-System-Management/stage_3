@@ -1,5 +1,7 @@
 package bdsm.search.readiness;
 
+import bdsm.common.readiness.Readiness;
+import bdsm.common.readiness.ReadinessCheck;
 import com.mongodb.MongoException;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
@@ -22,9 +24,14 @@ public class MongoReadinessCheck implements ReadinessCheck {
     public Readiness check() {
         try {
             long published = books.countDocuments(eq("status", "published"));
-            return new Readiness(true, "ready", (int) published, null);
+            return Readiness.ok().with("books", published);
         } catch (MongoException e) {
-            return new Readiness(false, "cannot read from MongoDB", 0, null);
+            return Readiness.notReady("cannot read from MongoDB");
         }
+    }
+
+    @Override
+    public String name() {
+        return "MongoDB";
     }
 }

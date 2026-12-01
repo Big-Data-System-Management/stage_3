@@ -2,8 +2,8 @@ package bdsm.search.replica;
 
 import bdsm.common.events.BookProcessed;
 import bdsm.search.repository.InMemoryIndex;
-import bdsm.search.readiness.Readiness;
-import bdsm.search.readiness.ReadinessCheck;
+import bdsm.common.readiness.Readiness;
+import bdsm.common.readiness.ReadinessCheck;
 import bdsm.search.repository.IndexSnapshot;
 
 import java.util.Collection;
@@ -83,7 +83,14 @@ public class IndexReplica implements ReadinessCheck {
     @Override
     public Readiness check() {
         Phase current = phase;
-        return new Readiness(current == Phase.READY, current.reason, index.size(), index.lastBook());
+        return Readiness.of(current == Phase.READY, current.reason)
+                .with("books", index.size())
+                .with("last_book", index.lastBook());
+    }
+
+    @Override
+    public String name() {
+        return "index replica";
     }
 
     private void loadSnapshot() throws Exception {
