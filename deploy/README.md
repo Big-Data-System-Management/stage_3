@@ -76,15 +76,24 @@ Every client PC runs the same command with the same run id and start time. The l
 
 `collect-results.ps1` downloads the files of the run and writes `summary.csv`, with the global p50, p95 and p99 over the raw latencies of all clients, and `timeline.csv`, with requests, errors and p95 per second. The clocks must agree for the timeline and the start time; `check-lab.ps1` warns above 5 s.
 
+`run-load.ps1` also samples the CPU of the client PC every 2 s and uploads the average and maximum. `collect-results.ps1` prints them and warns when a client reached 95 %, because then the client may be the bottleneck and not the cluster. Before the clients start, one PC records the configuration of the run, since the report has to give the physical PCs and the instances of every configuration:
+
+```
+.\deploy\scripts\record-run.ps1 -RunId central-w4-run1 -Design central -GatewayIp 10.22.146.10 -WorkerPcs PC2,PC3,PC4,PC5 -MongoPcs PC2,PC3,PC4 -ClientPcs PC6,PC7 -UsersPerClient 8 -Notes "first run"
+```
+
 Every request sent inside the window is counted, also when its answer arrives after the window ends, so a request that hangs at the end shows up as slow or as an error (status 0 after the 30 s timeout). The load model is closed: each simulated user waits for its answer before sending the next request. When the system slows down, the clients also send less, so the throughput falls instead of a queue growing. The report has to say this next to the numbers.
 
 ## Failures
 
-`chaos.ps1` runs on the PC of the container to break. It kills, stops, pauses or disconnects it from the network, waits, brings it back, waits for a health URL and uploads the times of these events with the same run id, so they appear in the timeline next to the errors.
+`chaos.ps1` runs on the PC of the containers to break. It kills, stops, pauses or disconnects them from the network, waits, brings them back, waits for their health URLs and uploads the times of these events with the same run id, so they appear in the timeline next to the errors. Several containers go down in the same `docker` call, so a whole worker fails at once. With `-StartAt` it waits until a given time, and two PCs given the same time fail together.
 
 ```
-.\deploy\scripts\chaos.ps1 -Container stage3-search -Action kill -DownSeconds 20 -CheckUrl http://localhost:7003/status -RunId central-4c-chaos1 -GatewayIp 10.22.146.10
+.\deploy\scripts\chaos.ps1 -Container stage3-search -Action kill -DownSeconds 20 -CheckUrl http://localhost:7003/status -RunId central-w4-chaos1 -GatewayIp 10.22.146.10
+.\deploy\scripts\chaos.ps1 -Container stage3-ingestion,stage3-indexing,stage3-search,stage3-mongo -StartAt 12:10:00 -DownSeconds 30 -CheckUrl http://localhost:7003/status -RunId central-w4-chaos2 -GatewayIp 10.22.146.10
 ```
+
+The second line, run on PC4 and PC5 with the same time, takes down two workers together. PC5 has no MongoDB, so there `stage3-mongo` is left out.
 
 On one PC with a single search instance, killing it for 10 s gave 2 s of requests waiting for the 1 s connect timeout of the gateway, then fast 503 answers, and normal answers again in the same second the instance was healthy. With two instances the gateway removes a stopped one in about 4 s and no request fails.
 
@@ -98,21 +107,31 @@ Without `-WhatIf` it asks before removing each queue, since a queue without cons
 
 ## Rehearsal plan
 
+The statement asks for at least two instances of every service on different physical PCs, at least three scaling configurations counted in physical PCs, and a failure of two or three nodes at once while enough of them stay alive. So the scaling changes the number of workers with the same load, and the clients stay fixed. With 7 PCs:
+
+PC1 is the gateway node. PC2 to PC5 are workers with ingestion, indexing and search; in the central design PC2, PC3 and PC4 also hold one member of the replica set each. PC6 and PC7 are clients, and one of them also runs `record-run.ps1`, `check-integrity.ps1` and `collect-results.ps1`.
+
+The scaling configurations are 4, 3 and 2 workers, with the same clients and users per client, so all of them keep two instances of each service on different PCs. They go down from 4 and not up from 2: in the replicated design a search instance that joins late misses the books published before its queue existed while the resync is still simulated. To leave a configuration, stop the services of PC5 and then of PC4 with `docker stop stage3-ingestion stage3-indexing stage3-search`; in the central design the MongoDB member of PC4 keeps running.
+
 The lab session lasts two hours, so the plan takes 70 minutes and leaves the rest for problems.
 
 0 to 10 min: start Docker Desktop on every PC, start the pulls (the books image is about 1 GB), run `check-lab.ps1` on all PCs and fix any port that does not answer.
 
-10 to 20 min: central design up, replica set initiated, 2,000 books requested, integrity check.
+10 to 20 min: central design on PC2 to PC5, replica set initiated, 2,000 books requested, integrity check.
 
-20 to 35 min: central benchmarks with 1, 2 and 4 client PCs, two runs each, and one longer run of 3 minutes.
+20 to 32 min: central scaling with 4, 3 and 2 workers, two runs of 60 s each, recording every run.
 
-35 to 45 min: central failures under load: kill one search, kill the MongoDB primary, restart the broker, kill one indexing while books are being indexed. Integrity check after each one.
+32 to 42 min: start the services of PC4 and PC5 again. Central failures under load: one worker down, then PC4 and PC5 down together with `-StartAt` (two workers stay alive and the replica set keeps its majority). Last, the limit test: two MongoDB members down at once, so the replica set has no primary. Integrity check after each one.
 
-45 to 50 min: stop the central workers and start the replicated design.
+42 to 47 min: stop the central workers and start the replicated design on PC2 to PC5.
 
-50 to 60 min: 2,000 books again, integrity check, the same benchmarks as for central.
+47 to 57 min: 2,000 books again, integrity check, the same scaling runs as for central.
 
-60 to 70 min: replicated failures: kill one search, restart all of them with `SNAPSHOT_WAIT_MS=10000` (each one asks for a resync, see the known limits), integrity check, then collect every run.
+57 to 67 min: replicated failures: one worker down, two workers down together, then all search instances restarted with `SNAPSHOT_WAIT_MS=10000` (each one asks for a resync, see the known limits). Integrity check after each one.
+
+67 to 70 min: collect every run and check that each one has its configuration recorded.
+
+If something changes during the session, the run id and `record-run.ps1` keep track of it. If the clients do not load the cluster enough and their CPU stays low, raise the users per client. If a client reaches 95 % CPU, the client is the bottleneck: PC5 becomes a client (`stop-node.ps1` and nothing else to start, since clients only run `run-load.ps1`), which leaves 1 gateway, 3 workers and 3 clients. Then the scaling is 3, 2 and 1 workers, the one with 1 worker only as a baseline, and the failure of two nodes leaves one alive. With fewer PCs, clients go before workers; the minimum is 1 gateway, 3 workers (the three MongoDB members) and 1 client. With more PCs, the extra ones become clients.
 
 ## Known limits
 
