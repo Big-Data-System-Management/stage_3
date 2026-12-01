@@ -1,4 +1,4 @@
-package bdsm.ingestion.storage;
+package bdsm.common.datalake;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

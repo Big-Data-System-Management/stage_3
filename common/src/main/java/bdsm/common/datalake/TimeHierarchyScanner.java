@@ -1,4 +1,4 @@
-package bdsm.ingestion.storage;
+package bdsm.common.datalake;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,8 +16,8 @@ import java.util.stream.Stream;
 
 final class TimeHierarchyScanner {
 
-    private static final String HEADER_SUFFIX = ".header.txt";
-    private static final String BODY_SUFFIX = ".body.txt";
+    static final String HEADER_SUFFIX = ".header.txt";
+    static final String BODY_SUFFIX = ".body.txt";
     private static final int RECENT_FOLDER_COUNT = 2;
 
     private final Path root;

@@ -1,6 +1,7 @@
 package bdsm.indexing;
 
 import bdsm.common.config.Config;
+import bdsm.common.datalake.Datalake;
 import bdsm.common.datalake.TimeHierarchyDatalake;
 import bdsm.common.events.BookDownloaded;
 import bdsm.common.events.EventBus;
@@ -11,12 +12,10 @@ import bdsm.common.http.ApiError;
 import bdsm.common.http.ServiceApp;
 import bdsm.common.text.Tokenizer;
 import bdsm.indexing.api.IndexingController;
-import bdsm.indexing.application.BookStore;
 import bdsm.indexing.application.IndexBook;
 import bdsm.indexing.application.IndexWriter;
 import bdsm.indexing.application.RebuildIndex;
 import bdsm.indexing.application.ResyncIndex;
-import bdsm.indexing.datalake.LocalBookStore;
 import bdsm.indexing.events.IndexingHandlers;
 import bdsm.indexing.events.ResyncHandler;
 import bdsm.indexing.index.EventIndexWriter;
@@ -34,7 +33,7 @@ public class App {
         int threads = Config.getInt("INDEXING_HTTP_THREADS", 8);
         int workers = Config.getInt("INDEXING_WORKERS", 2);
         String backend = Config.get("INDEX_BACKEND", "mongo");
-        BookStore books = new LocalBookStore(new TimeHierarchyDatalake(Config.getPath("DATALAKE_PATH", "datalake")));
+        Datalake books = new TimeHierarchyDatalake(Config.getPath("DATALAKE_PATH", "datalake"));
         IndexBook indexBook = new IndexBook(books, new Tokenizer());
         RebuildIndex rebuildIndex = new RebuildIndex(books, indexBook);
 

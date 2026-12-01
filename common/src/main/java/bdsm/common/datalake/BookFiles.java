@@ -1,4 +1,4 @@
-package bdsm.ingestion.storage;
+package bdsm.common.datalake;
 
 record BookFiles(boolean header, boolean body) {
 

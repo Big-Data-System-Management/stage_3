@@ -1,14 +1,16 @@
 package bdsm.indexing.application;
 
+import bdsm.common.datalake.Datalake;
+
 import java.util.Map;
 import java.util.SortedMap;
 
 public class RebuildIndex {
 
-    private final BookStore books;
+    private final Datalake books;
     private final IndexBook indexBook;
 
-    public RebuildIndex(BookStore books, IndexBook indexBook) {
+    public RebuildIndex(Datalake books, IndexBook indexBook) {
         this.books = books;
         this.indexBook = indexBook;
     }

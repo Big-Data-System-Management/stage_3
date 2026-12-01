@@ -6,7 +6,6 @@ import bdsm.common.events.BookRequested;
 import bdsm.common.events.Publisher;
 import bdsm.common.model.Book;
 import bdsm.ingestion.source.BookSource;
-import bdsm.ingestion.storage.TimeHierarchyBookLocator;
 import jakarta.jms.JMSException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -65,7 +64,7 @@ class IngestionHandlerRedeliveryTest {
     }
 
     private IngestionHandler handler(BookSource source) throws IOException {
-        return new IngestionHandler(new TimeHierarchyDatalake(root), new TimeHierarchyBookLocator(root), source);
+        return new IngestionHandler(new TimeHierarchyDatalake(root), source);
     }
 
     private long bodies() throws IOException {
