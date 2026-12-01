@@ -17,24 +17,24 @@ public class EventBus implements Publisher, AutoCloseable {
 
     private static final String TOPIC_PREFIX = "VirtualTopic.";
     private static final int DEFAULT_QUEUE_PREFETCH = 1;
+    private static final int STARTUP_CONNECT_ATTEMPTS = 5;
 
     private final Connection connection;
     private final Session publishSession;
     private final MessageProducer producer;
 
-    public EventBus(String brokerUrl, int maxRedeliveries, long redeliveryDelayMs) throws JMSException {
-        this(brokerUrl, maxRedeliveries, redeliveryDelayMs, DEFAULT_QUEUE_PREFETCH);
+    public EventBus(String brokerUrl) throws JMSException {
+        this(brokerUrl, DEFAULT_QUEUE_PREFETCH);
     }
 
-    public EventBus(String brokerUrl, int maxRedeliveries, long redeliveryDelayMs, int queuePrefetch) throws JMSException {
-        ActiveMQConnectionFactory factory = new ActiveMQConnectionFactory(brokerUrl);
+    public EventBus(String brokerUrl, int queuePrefetch) throws JMSException {
+        ActiveMQConnectionFactory factory = new ActiveMQConnectionFactory(reconnecting(brokerUrl));
         factory.getPrefetchPolicy().setQueuePrefetch(queuePrefetch);
         RedeliveryPolicy policy = factory.getRedeliveryPolicy();
-        policy.setMaximumRedeliveries(maxRedeliveries);
-        policy.setInitialRedeliveryDelay(redeliveryDelayMs);
-        policy.setRedeliveryDelay(redeliveryDelayMs);
-        policy.setUseExponentialBackOff(redeliveryDelayMs > 0);
-        policy.setBackOffMultiplier(2);
+        policy.setMaximumRedeliveries(0);
+        policy.setInitialRedeliveryDelay(0);
+        policy.setRedeliveryDelay(0);
+        policy.setUseExponentialBackOff(false);
         factory.setNonBlockingRedelivery(true);
         connection = factory.createConnection();
         connection.start();
@@ -42,11 +42,14 @@ public class EventBus implements Publisher, AutoCloseable {
         producer = createProducer(publishSession);
     }
 
+    static String reconnecting(String brokerUrl) {
+        if (!brokerUrl.startsWith("tcp://") || brokerUrl.contains("?")) return brokerUrl;
+        return "failover:(" + brokerUrl + ")?startupMaxReconnectAttempts=" + STARTUP_CONNECT_ATTEMPTS;
+    }
+
     public static EventBus fromConfig() throws JMSException {
         return new EventBus(
                 Config.get("BROKER_URL", "tcp://localhost:61616"),
-                Config.getInt("MAX_REDELIVERIES", 5),
-                Config.getInt("REDELIVERY_DELAY_MS", 1000),
                 Config.getInt("QUEUE_PREFETCH", DEFAULT_QUEUE_PREFETCH));
     }
 
@@ -92,7 +95,7 @@ public class EventBus implements Publisher, AutoCloseable {
             handler.handle(event, publisher);
             session.commit();
         } catch (Exception e) {
-            System.err.printf("[Events] %s failed, it will be redelivered: %s%n", type.getSimpleName(), e.getMessage());
+            System.err.printf("[Events] %s failed, it goes back to the broker for redelivery: %s%n", type.getSimpleName(), e.getMessage());
             rollback(session);
         }
     }

@@ -21,14 +21,13 @@ public final class Broker {
 
     public static final String DEAD_LETTER_QUEUE = "ActiveMQ.DLQ";
 
-    private static final int MAX_REDELIVERIES = 0;
     private static final int DRAIN_WAIT_MS = 500;
 
     private Broker() {
     }
 
     public static EventBus bus() throws JMSException {
-        return new EventBus(Settings.BROKER_URL, MAX_REDELIVERIES, 0);
+        return new EventBus(Settings.BROKER_URL);
     }
 
     public static void publish(Object event) throws JMSException {

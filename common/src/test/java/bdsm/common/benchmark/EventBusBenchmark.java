@@ -69,7 +69,7 @@ public class EventBusBenchmark {
         } else {
             brokerUrl = Config.get("BROKER_URL", "tcp://localhost:61616");
         }
-        bus = new EventBus(brokerUrl, 0, 0);
+        bus = new EventBus(brokerUrl);
         bus.subscribe(BookIndexed.class, group, consumers, (event, publisher) -> {
             if (handlerMs > 0) Thread.sleep(handlerMs);
             pending.countDown();

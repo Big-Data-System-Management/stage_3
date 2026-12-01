@@ -43,6 +43,13 @@ paths:
                 books_indexed: 27
                 last_update: '2026-11-06T23:07:08.932Z'
                 index_size_mb: 5.708
+        '501':
+          description: With INDEX_BACKEND=memory there is no central index; the index lives in the search instances
+          content:
+            application/json:
+              example:
+                error: not_implemented
+                message: With INDEX_BACKEND=memory the index lives in the search instances; ask them instead
   /status:
     get:
       tags: [operational]
