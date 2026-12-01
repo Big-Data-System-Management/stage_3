@@ -1,14 +1,9 @@
 package bdsm.common.datalake;
 
 import bdsm.common.model.Book;
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
-import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
-import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
+import bdsm.common.s3.S3Clients;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
-import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
@@ -18,9 +13,7 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 import java.io.IOException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
@@ -34,8 +27,6 @@ public class S3Datalake implements Datalake, AutoCloseable {
 
     private static final DateTimeFormatter LOCATION = DateTimeFormatter.ofPattern("yyyyMMdd/HH");
     private static final String MARKERS = "ids/";
-    private static final Duration CONNECTION_TIMEOUT = Duration.ofSeconds(2);
-    private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
     private final S3Client client;
     private final String bucket;
@@ -44,18 +35,7 @@ public class S3Datalake implements Datalake, AutoCloseable {
     public S3Datalake(String endpoint, String bucket, String accessKey, String secretKey) throws IOException {
         this.bucket = bucket;
         this.endpoint = endpoint;
-        this.client = S3Client.builder()
-                .endpointOverride(URI.create(endpoint))
-                .region(Region.US_EAST_1)
-                .forcePathStyle(true)
-                .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey)))
-                .httpClient(UrlConnectionHttpClient.builder()
-                        .connectionTimeout(CONNECTION_TIMEOUT)
-                        .socketTimeout(READ_TIMEOUT)
-                        .build())
-                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
-                .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
-                .build();
+        this.client = S3Clients.create(endpoint, accessKey, secretKey);
         try {
             checkAvailable();
         } catch (IOException e) {
