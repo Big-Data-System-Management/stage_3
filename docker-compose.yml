@@ -39,6 +39,7 @@ services:
       - "8161:8161"
     volumes:
       - activemq-data:/opt/apache-activemq/data
+      - ./docker/activemq/activemq.xml:/opt/apache-activemq/conf/activemq.xml:ro
 
 volumes:
   mongo-data:
