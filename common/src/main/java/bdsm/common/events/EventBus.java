@@ -17,6 +17,7 @@ public class EventBus implements Publisher, AutoCloseable {
 
     private static final String TOPIC_PREFIX = "VirtualTopic.";
     private static final int DEFAULT_QUEUE_PREFETCH = 1;
+    private static final int STARTUP_CONNECT_ATTEMPTS = 5;
 
     private final Connection connection;
     private final Session publishSession;
@@ -27,7 +28,7 @@ public class EventBus implements Publisher, AutoCloseable {
     }
 
     public EventBus(String brokerUrl, int queuePrefetch) throws JMSException {
-        ActiveMQConnectionFactory factory = new ActiveMQConnectionFactory(brokerUrl);
+        ActiveMQConnectionFactory factory = new ActiveMQConnectionFactory(reconnecting(brokerUrl));
         factory.getPrefetchPolicy().setQueuePrefetch(queuePrefetch);
         RedeliveryPolicy policy = factory.getRedeliveryPolicy();
         policy.setMaximumRedeliveries(0);
@@ -39,6 +40,11 @@ public class EventBus implements Publisher, AutoCloseable {
         connection.start();
         publishSession = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
         producer = createProducer(publishSession);
+    }
+
+    static String reconnecting(String brokerUrl) {
+        if (!brokerUrl.startsWith("tcp://") || brokerUrl.contains("?")) return brokerUrl;
+        return "failover:(" + brokerUrl + ")?startupMaxReconnectAttempts=" + STARTUP_CONNECT_ATTEMPTS;
     }
 
     public static EventBus fromConfig() throws JMSException {

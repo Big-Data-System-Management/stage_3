@@ -294,7 +294,7 @@ Settings are read from environment variables or `-D` system properties.
 | `INGESTION_PORT` / `INDEXING_PORT` / `SEARCH_PORT` | 7001 / 7002 / 7003 | each service |
 | `INGESTION_HTTP_THREADS` / `INDEXING_HTTP_THREADS` / `SEARCH_HTTP_THREADS` | 8 / 8 / 32 | HTTP threads of each service |
 | `INGESTION_WORKERS` / `INDEXING_WORKERS` | 1 / 2 | event consumers per process |
-| `BROKER_URL` | `tcp://localhost:61616` | every module except search |
+| `BROKER_URL` | `tcp://localhost:61616` | every module that uses the broker; a plain `tcp://host:port` is used as `failover:(tcp://host:port)`, so the services reconnect by themselves after the broker restarts, while a service started without a broker still fails at once |
 | `NODE_ID` | hostname | every module that publishes events; name of the machine, sent as `node` in every event |
 | `QUEUE_PREFETCH` | 1 | messages each consumer reserves in advance |
 | `DATALAKE_PATH` | `datalake` | ingestion, indexing |
