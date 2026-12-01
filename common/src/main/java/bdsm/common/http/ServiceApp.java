@@ -14,8 +14,6 @@ import java.util.Map;
 
 public final class ServiceApp {
 
-    private static final String SERVICE_SUFFIX = "-service";
-
     private ServiceApp() {
     }
 
@@ -24,7 +22,7 @@ public final class ServiceApp {
     }
 
     public static Javalin create(String serviceName, int maxThreads, List<ReadinessCheck> checks) {
-        return create(serviceName, maxThreads, checks, Config.nodeId(), Config.get("ROLE", role(serviceName)),
+        return create(serviceName, maxThreads, checks, Config.nodeId(), Config.role(serviceName),
                 Duration.ofMillis(Config.getInt("READY_CHECK_TIMEOUT_MS", 1500)));
     }
 
@@ -55,11 +53,5 @@ public final class ServiceApp {
         body.put("reason", readiness.reason());
         readiness.data().forEach(body::putIfAbsent);
         ctx.status(readiness.ready() ? 200 : 503).json(body);
-    }
-
-    private static String role(String serviceName) {
-        return serviceName.endsWith(SERVICE_SUFFIX)
-                ? serviceName.substring(0, serviceName.length() - SERVICE_SUFFIX.length())
-                : serviceName;
     }
 }
