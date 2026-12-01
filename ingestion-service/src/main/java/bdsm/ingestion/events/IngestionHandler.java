@@ -69,7 +69,7 @@ public class IngestionHandler implements EventHandler<BookRequested> {
             System.out.printf("[Ingestion] Book %d was stored by another instance meanwhile%n", bookId);
             return stored.map(locator::relative);
         }
-        return Optional.of(locator.relative(datalake.store(book.get())));
+        return Optional.of(datalake.store(book.get()));
     }
 
     private void notifyBookDownloaded(Publisher publisher, int bookId, String path) throws Exception {

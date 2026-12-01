@@ -29,7 +29,7 @@ class TimeHierarchyBookLocatorTest {
         TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
         assertTrue(locator.find(3).isEmpty());
 
-        Path directory = new TimeHierarchyDatalake(root).store(new Book(3, "Title: X", "text"));
+        Path directory = root.resolve(new TimeHierarchyDatalake(root).store(new Book(3, "Title: X", "text")));
 
         assertEquals(directory, locator.find(3).orElseThrow());
         assertEquals(List.of(3), locator.list());
@@ -50,8 +50,7 @@ class TimeHierarchyBookLocatorTest {
 
     @Test
     void forgetsABookWhoseFilesWereDeleted() throws Exception {
-        Path directory = new TimeHierarchyDatalake(root).store(new Book(5, "Title: X", "text"));
-        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
+        Path directory = root.resolve(new TimeHierarchyDatalake(root).store(new Book(5, "Title: X", "text")));        TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
         assertTrue(locator.find(5).isPresent());
 
         Files.delete(directory.resolve("5.body.txt"));

@@ -133,7 +133,6 @@ class IndexingHandlersTest {
     }
 
     private String store(Book book) throws Exception {
-        Path directory = new TimeHierarchyDatalake(root).store(book);
-        return root.relativize(directory).toString().replace('\\', '/');
+        return new TimeHierarchyDatalake(root).store(book);
     }
 }

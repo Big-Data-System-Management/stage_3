@@ -10,7 +10,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.Optional;
+import java.util.SortedMap;
 import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
@@ -23,7 +25,7 @@ public class TimeHierarchyDatalake implements Datalake {
     private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH");
 
     private final Path root;
-    private final Map<Integer, Path> bookDirectories = new ConcurrentHashMap<>();
+    private final Map<Integer, String> bookLocations = new ConcurrentHashMap<>();
 
     public TimeHierarchyDatalake(Path root) throws IOException {
         this.root = root;
@@ -44,34 +46,40 @@ public class TimeHierarchyDatalake implements Datalake {
     }
 
     @Override
-    public Path store(Book book) throws IOException {
+    public String store(Book book) throws IOException {
         LocalDateTime now = LocalDateTime.now();
         Path directory = root.resolve(now.format(DATE)).resolve(now.format(HOUR));
         Files.createDirectories(directory);
         writeAtomically(directory.resolve(book.id() + HEADER_SUFFIX), book.header());
         writeAtomically(directory.resolve(book.id() + BODY_SUFFIX), book.body());
-        bookDirectories.put(book.id(), directory);
-        return directory;
+        String location = relative(directory);
+        bookLocations.put(book.id(), location);
+        return location;
     }
 
     @Override
-    public boolean exists(int bookId) {
-        return bookDirectories.containsKey(bookId);
+    public Optional<String> locate(int bookId) throws IOException {
+        if (!bookLocations.containsKey(bookId)) scan();
+        return Optional.ofNullable(bookLocations.get(bookId));
     }
 
     @Override
-    public Optional<Book> read(int bookId) throws IOException {
-        Path directory = bookDirectories.get(bookId);
-        return directory == null ? Optional.empty() : Optional.of(readFrom(directory, bookId));
+    public Book read(String location, int bookId) throws IOException {
+        return readFrom(root.resolve(location), bookId);
     }
 
     @Override
+    public SortedMap<Integer, String> locations() throws IOException {
+        scan();
+        return new TreeMap<>(bookLocations);
+    }
+
     public SortedSet<Integer> bookIds() {
-        return new TreeSet<>(bookDirectories.keySet());
+        return new TreeSet<>(bookLocations.keySet());
     }
 
     public Optional<Path> directory(int bookId) {
-        return Optional.ofNullable(bookDirectories.get(bookId));
+        return Optional.ofNullable(bookLocations.get(bookId)).map(root::resolve);
     }
 
     public static Book readFrom(Path directory, int bookId) throws IOException {
@@ -83,9 +91,13 @@ public class TimeHierarchyDatalake implements Datalake {
     private void register(Path bodyFile) {
         String name = bodyFile.getFileName().toString();
         try {
-            bookDirectories.put(Integer.parseInt(name.substring(0, name.length() - BODY_SUFFIX.length())), bodyFile.getParent());
+            bookLocations.put(Integer.parseInt(name.substring(0, name.length() - BODY_SUFFIX.length())), relative(bodyFile.getParent()));
         } catch (NumberFormatException ignored) {
         }
+    }
+
+    private String relative(Path directory) {
+        return root.relativize(directory).toString().replace('\\', '/');
     }
 
     private static void writeAtomically(Path target, String content) throws IOException {

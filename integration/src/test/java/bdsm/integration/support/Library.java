@@ -23,8 +23,7 @@ public final class Library {
         TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(Settings.DATALAKE);
         String text = Files.readString(Settings.SAMPLE_DATASET.resolve("pg" + bookId + ".txt"));
         Book book = GutenbergSplitter.split(bookId, text).orElseThrow();
-        Path directory = datalake.store(book);
-        return new BookDownloaded(bookId, Settings.DATALAKE.relativize(directory).toString().replace('\\', '/'));
+        return new BookDownloaded(bookId, datalake.store(book));
     }
 
     public static void seed(List<Integer> bookIds) throws Exception {

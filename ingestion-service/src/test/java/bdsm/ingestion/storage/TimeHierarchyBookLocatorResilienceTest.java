@@ -94,7 +94,7 @@ class TimeHierarchyBookLocatorResilienceTest {
 
     @Test
     void relativeUsesForwardSlashesAndTheTimeHierarchy() throws Exception {
-        Path directory = new TimeHierarchyDatalake(root).store(new Book(9, "h", "b"));
+        Path directory = root.resolve(new TimeHierarchyDatalake(root).store(new Book(9, "h", "b")));
         TimeHierarchyBookLocator locator = new TimeHierarchyBookLocator(root);
 
         String relative = locator.relative(locator.find(9).orElseThrow());
