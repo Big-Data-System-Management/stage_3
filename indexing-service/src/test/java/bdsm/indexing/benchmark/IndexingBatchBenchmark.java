@@ -1,13 +1,11 @@
 package bdsm.indexing.benchmark;
 
-import bdsm.common.datalake.TimeHierarchyDatalake;
+import bdsm.common.datalake.Datalake;
 import bdsm.common.events.BookDownloaded;
 import bdsm.common.model.Book;
 import bdsm.common.text.Tokenizer;
-import bdsm.indexing.application.BookStore;
 import bdsm.indexing.application.IndexBook;
 import bdsm.indexing.application.RebuildIndex;
-import bdsm.indexing.datalake.LocalBookStore;
 import bdsm.indexing.events.IndexingHandlers;
 import bdsm.indexing.index.MongoDatamart;
 import bdsm.indexing.metadata.MetadataExtractor;
@@ -103,7 +101,7 @@ public class IndexingBatchBenchmark {
         if (baseBooks != indexSize) throw new IllegalStateException(databaseName + " has " + baseBooks + " books");
         if (books.countDocuments(in("_id", batchIds)) != 0) throw new IllegalStateException("The batch is inside the base index");
         datamart = new MongoDatamart(BenchmarkDatabases.uri(), databaseName);
-        BookStore store = new LocalBookStore(new TimeHierarchyDatalake(BenchmarkBooks.cacheDirectory()));
+        Datalake store = BenchmarkBooks.datalake();
         IndexBook indexBook = new IndexBook(store, tokenizer);
         handlers = new IndexingHandlers(indexBook, new RebuildIndex(store, indexBook), publisher -> datamart);
         pool = Executors.newFixedThreadPool(threads);

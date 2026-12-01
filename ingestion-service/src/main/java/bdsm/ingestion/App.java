@@ -11,8 +11,6 @@ import bdsm.ingestion.events.IngestionHandler;
 import bdsm.ingestion.source.BookSource;
 import bdsm.ingestion.source.GutenbergSource;
 import bdsm.ingestion.source.LocalSource;
-import bdsm.ingestion.storage.BookLocator;
-import bdsm.ingestion.storage.TimeHierarchyBookLocator;
 import io.javalin.Javalin;
 
 import java.nio.file.Path;
@@ -27,15 +25,13 @@ public class App {
         String source = Config.get("BOOK_SOURCE", "gutenberg");
         BookSource books = source.equals("gutenberg") ? new GutenbergSource() : new LocalSource(Path.of(source));
 
-        Path datalakePath = Config.getPath("DATALAKE_PATH", "datalake");
-        Datalake datalake = new TimeHierarchyDatalake(datalakePath);
-        BookLocator locator = new TimeHierarchyBookLocator(datalakePath);
+        Datalake datalake = new TimeHierarchyDatalake(Config.getPath("DATALAKE_PATH", "datalake"));
 
         EventBus events = EventBus.fromConfig();
-        events.subscribe(BookRequested.class, "ingestion", workers, new IngestionHandler(datalake, locator, books));
+        events.subscribe(BookRequested.class, "ingestion", workers, new IngestionHandler(datalake, books));
         Runtime.getRuntime().addShutdownHook(new Thread(events::close));
         Javalin app = ServiceApp.create("ingestion-service", threads);
-        new IngestionController(locator).register(app);
+        new IngestionController(datalake).register(app);
         app.start(port);
     }
 }

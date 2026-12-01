@@ -1,4 +1,4 @@
-package bdsm.ingestion.storage;
+package bdsm.common.datalake;
 
 import java.io.IOException;
 import java.util.HashSet;
