@@ -1,5 +1,7 @@
 package bdsm.common.events;
 
+import bdsm.common.readiness.BrokerReadinessCheck;
+import bdsm.common.readiness.Readiness;
 import jakarta.jms.JMSException;
 import org.apache.activemq.broker.BrokerService;
 import org.junit.jupiter.api.AfterEach;
@@ -12,6 +14,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,6 +64,43 @@ class EventBusReconnectionTest {
             assertTrue(received.await(30, TimeUnit.SECONDS), "no event received after the broker restarted");
         }
         assertEquals(List.of(11), books);
+    }
+
+    @Test
+    void theBrokerCheckFollowsTheConnection() throws Exception {
+        int port = freePort();
+        broker = startBroker(port);
+        try (EventBus bus = new EventBus("tcp://localhost:" + port)) {
+            BrokerReadinessCheck check = new BrokerReadinessCheck(bus::isConnected);
+            assertEquals(Readiness.ok(), check.check());
+
+            broker.stop();
+            broker.waitUntilStopped();
+            awaitConnected(bus, false);
+            assertEquals(Readiness.notReady("broker not connected"), check.check());
+
+            broker = startBroker(port);
+            awaitConnected(bus, true);
+            assertEquals(Readiness.ok(), check.check());
+        }
+    }
+
+    @Test
+    void aClosedBusIsNotConnected() throws Exception {
+        int port = freePort();
+        broker = startBroker(port);
+        EventBus bus = new EventBus("tcp://localhost:" + port);
+        assertTrue(bus.isConnected());
+
+        bus.close();
+
+        assertFalse(bus.isConnected());
+    }
+
+    private static void awaitConnected(EventBus bus, boolean expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (bus.isConnected() != expected && System.nanoTime() < deadline) Thread.sleep(50);
+        assertEquals(expected, bus.isConnected());
     }
 
     @Test
