@@ -27,6 +27,6 @@ foreach ($key in $keys) {
 }
 Write-Host "Downloaded $($keys.Count) files: $($keys -join ', ')"
 
-docker run --rm -e ROLE=loadreport -v "${dir}:/results" $WorkerImage --dir /results --run-id $RunId --out /results/summary.csv
+docker run --rm -e ROLE=loadreport -v "${dir}:/results" $WorkerImage --dir /results --run-id $RunId --out /results/summary.csv --timeline /results/timeline.csv
 if ($LASTEXITCODE -ne 0) { throw 'The report failed' }
-Write-Host "Summary in $(Join-Path $dir 'summary.csv')"
+Write-Host "Summary in $(Join-Path $dir 'summary.csv') and timeline in $(Join-Path $dir 'timeline.csv')"

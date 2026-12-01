@@ -13,6 +13,9 @@ import java.util.stream.Stream;
 
 public final class ClusterReport {
 
+    static final String CHAOS_HEADER = "run_id,node,container,action,event,epoch_ms";
+    static final String TIMELINE_HEADER = "run_id,second,requests,errors,p95_ms,events";
+
     static final String HEADER = "run_id,nodes,requests,errors,window_s,throughput,mean_ms,p50_ms,p95_ms,p99_ms,"
             + "first_sent_ms,last_sent_ms,start_spread_ms,per_node";
 
@@ -32,6 +35,55 @@ public final class ClusterReport {
             Files.writeString(out, line + "\n", StandardOpenOption.APPEND);
             System.out.println("[report] " + line);
         }
+        String timeline = options.get("timeline", "");
+        if (!timeline.isEmpty()) {
+            List<String> lines = new ArrayList<>();
+            lines.add(TIMELINE_HEADER);
+            for (Map.Entry<String, List<String[]>> run : byRun.entrySet()) {
+                lines.addAll(timeline(run.getKey(), run.getValue(), chaosEvents(dir, run.getKey())));
+            }
+            Files.write(Path.of(timeline), lines);
+            System.out.println("[report] Timeline in " + timeline);
+        }
+    }
+
+    static List<String[]> chaosEvents(Path dir, String runId) throws IOException {
+        List<String[]> events = new ArrayList<>();
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".csv")).sorted().toList()) {
+                List<String> lines = Files.readAllLines(file);
+                if (lines.isEmpty() || !lines.get(0).equals(CHAOS_HEADER)) continue;
+                for (String line : lines.subList(1, lines.size())) {
+                    String[] row = line.split(",", -1);
+                    if (row[0].equals(runId)) events.add(row);
+                }
+            }
+        }
+        return events;
+    }
+
+    static List<String> timeline(String runId, List<String[]> rows, List<String[]> events) {
+        Map<Long, List<Long>> latencies = new TreeMap<>();
+        Map<Long, Long> errors = new TreeMap<>();
+        Map<Long, List<String>> marks = new TreeMap<>();
+        for (String[] row : rows) {
+            long second = Long.parseLong(row[3]) / 1000;
+            latencies.computeIfAbsent(second, key -> new ArrayList<>()).add(Long.parseLong(row[4]));
+            if (!row[5].equals("200")) errors.merge(second, 1L, Long::sum);
+        }
+        for (String[] event : events) {
+            long second = Long.parseLong(event[5]) / 1000;
+            marks.computeIfAbsent(second, key -> new ArrayList<>()).add(event[2] + ":" + event[3] + ":" + event[4]);
+            latencies.computeIfAbsent(second, key -> new ArrayList<>());
+        }
+        List<String> lines = new ArrayList<>();
+        for (Map.Entry<Long, List<Long>> entry : latencies.entrySet()) {
+            long[] values = entry.getValue().stream().mapToLong(Long::longValue).toArray();
+            double p95 = ResultWriter.statistics(values).p95() / 1000;
+            lines.add(String.format(Locale.ROOT, "%s,%d,%d,%d,%.3f,%s", runId, entry.getKey(), values.length,
+                    errors.getOrDefault(entry.getKey(), 0L), p95, String.join(" ", marks.getOrDefault(entry.getKey(), List.of()))));
+        }
+        return lines;
     }
 
     static Map<String, List<String[]>> read(Path dir, String runId) throws IOException {
