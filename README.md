@@ -421,6 +421,34 @@ Each run writes to `benchmark/results/<date>-<kind>/`: one CSV per experiment, t
 | `BENCH_LOAD_SECONDS` / `BENCH_LOAD_WARMUP` | 60 / 15 | duration of each load |
 | `PYTHON` / `MVN` | `python` / `mvn` | commands to use |
 
+### Tasks per node
+
+Ingestion and indexing write one line to standard output for each task they finish, whatever its result:
+
+```
+node=pc3 instance=pc3-indexing-1 role=indexing task=index book=11 result=ok ms=142
+```
+
+`node` is `NODE_ID`, `instance` is `INSTANCE_ID`, `role` is `ROLE` or the service name without `-service`, `book` is `-` for tasks of the whole index, and `ms` is the time spent on the whole event, measured with `System.nanoTime`. A failed task still raises its error, so the event goes back to the broker and its retry writes another line.
+
+| Task | Service | Results |
+|---|---|---|
+| `download` | ingestion | `ok` stored now, `skipped` already stored by this or another instance, `missing` the book does not exist, `invalid` no Project Gutenberg markers, `error` |
+| `index` | indexing | `ok` indexed now, `skipped` already published, `error` |
+| `rebuild` | indexing | `ok`, `skipped` when the replicated design ignores it, `error` |
+| `resync` | indexing | `ok`, `error` |
+
+Search writes no line per query, because that would change the measures; which instance answered each search comes from the `X-Node` header in the load client.
+
+`benchmark/task_matrix.py` needs only Python 3. It reads log files or folders, finds the task lines anywhere in each line, so the prefix of `docker compose logs` does not matter, and prints the matrix of `ok` tasks per node and task as a Markdown table:
+
+```bash
+python benchmark/task_matrix.py logs/pc1-20261202-1012.log logs/pc2-20261202-1013.log
+python benchmark/task_matrix.py logs/ --by-instance
+```
+
+It writes `tasks_by_node.csv`, with the count of each result, the total and the mean `ms` per node and task, and `matrix_by_node.csv` to `benchmark/results/task-matrix/` (`--out-dir` changes it). `--by-instance` groups by instance instead, in `*_by_instance.csv`.
+
 ---
 
 ## Sample dataset

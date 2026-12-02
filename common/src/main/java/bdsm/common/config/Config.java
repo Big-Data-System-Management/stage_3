@@ -33,6 +33,12 @@ public final class Config {
         return get("NODE_ID", HOSTNAME);
     }
 
+    public static String role(String serviceName) {
+        String suffix = "-service";
+        String fallback = serviceName.endsWith(suffix) ? serviceName.substring(0, serviceName.length() - suffix.length()) : serviceName;
+        return get("ROLE", fallback);
+    }
+
     public static String instanceId() {
         return get("INSTANCE_ID", HOSTNAME);
     }

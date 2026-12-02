@@ -3,6 +3,8 @@ package bdsm.indexing.events;
 import bdsm.common.events.IndexResyncCompleted;
 import bdsm.common.events.IndexResyncRequested;
 import bdsm.common.events.Publisher;
+import bdsm.common.log.TaskLog;
+import bdsm.common.log.TaskResult;
 import bdsm.indexing.application.IndexWriter;
 import bdsm.indexing.application.ResyncIndex;
 
@@ -19,11 +21,17 @@ public class ResyncHandler implements AutoCloseable {
     private final IndexWriter writer;
     private final Publisher completions;
     private final long gatherMs;
+    private final TaskLog taskLog;
     private final Set<String> pending = new LinkedHashSet<>();
     private final Thread worker = new Thread(this::serve, "index-resync");
     private volatile boolean closed;
 
     public ResyncHandler(ResyncIndex resyncIndex, IndexWriter writer, Publisher completions, long gatherMs) {
+        this(resyncIndex, writer, completions, gatherMs, TaskLog.fromConfig("indexing-service"));
+    }
+
+    public ResyncHandler(ResyncIndex resyncIndex, IndexWriter writer, Publisher completions, long gatherMs, TaskLog taskLog) {
+        this.taskLog = taskLog;
         this.resyncIndex = resyncIndex;
         this.writer = writer;
         this.completions = completions;
@@ -63,8 +71,10 @@ public class ResyncHandler implements AutoCloseable {
             synchronized (pending) {
                 pending.addAll(instances);
             }
+            taskLog.record("resync", null, TaskResult.ERROR, start);
             throw e;
         }
+        taskLog.record("resync", null, TaskResult.OK, start);
         if (!result.unreadable().isEmpty()) {
             System.err.printf("[Indexing] Resync for %s skipped %d books that could not be read: %s%n",
                     instances, result.unreadable().size(), result.unreadable());
