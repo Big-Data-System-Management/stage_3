@@ -52,7 +52,7 @@ Central design, in this order:
 .\deploy\scripts\start-node.ps1 -GatewayIp 10.22.146.10 -Profiles books,mongo,ingestion,indexing,search -MongoMembers 10.22.146.11:27017,10.22.146.12:27017,10.22.146.13:27017
 ```
 
-The second line runs on every worker; the ones without a MongoDB member leave `mongo` out of the profiles. When the three members are up, run it once more on one of them with `-InitReplicaSet`. The replicated design is the same with `-Design replicated` and without MongoDB. Its search checks `/status` for now; pass `-SearchCheckPath /ready` once `/ready` exists, because a replica that is still catching up answers with missing books.
+The second line runs on every worker; the ones without a MongoDB member leave `mongo` out of the profiles. When the three members are up, run it once more on one of them with `-InitReplicaSet`. The replicated design is the same with `-Design replicated` and without MongoDB, and with `-SearchCheckPath /ready`, so that Consul and the gateway only send searches to replicas that have caught up; with `/status`, a replica that is still catching up answers with missing books.
 
 ## Loading books
 
@@ -105,6 +105,23 @@ Between two runs of the replicated design, stop the search instances, delete the
 
 Without `-WhatIf` it asks before removing each queue, since a queue without consumer can also belong to an instance that is only down for a moment.
 
+## Logs for the node by task matrix
+
+Ingestion and indexing write one line per task (`node=PC2 instance=PC2-indexing-1 role=indexing task=index book=11 result=ok ms=512`), and the gateway writes one line per request with the search instance that answered it (`backend=10.22.146.11:7003`). `docker compose down` deletes these logs together with the containers, so at the end of each design, before `stop-node.ps1`, save them on every PC, starting with the gateway node:
+
+```
+.\deploy\scripts\save-logs.ps1 -GatewayIp 10.22.146.10 -Label central
+```
+
+It saves the logs of the `stage3-*` containers of the PC in `.\logs` and uploads them to the `results` bucket of the gateway node. On the gateway node it also saves the search instances registered in Consul, which give the PC behind each backend address, so run it there while the workers are still up. Before leaving, one PC downloads the logs of each design to `.\logs\<label>` and builds the matrix with `benchmark/task_matrix.py`, in a container so that the PC needs no Python:
+
+```
+.\deploy\scripts\save-logs.ps1 -GatewayIp 10.22.146.10 -Label central -Download
+docker run --rm -v "${PWD}\logs\central:/logs" -v "${PWD}\benchmark:/benchmark:ro" python:3.12-slim python /benchmark/task_matrix.py /logs --out-dir /logs/matrix
+```
+
+The PCs are wiped when they restart, so copy the `results` and `logs` folders off the lab before leaving.
+
 ## Rehearsal plan
 
 The statement asks for at least two instances of every service on different physical PCs, at least three scaling configurations counted in physical PCs, and a failure of two or three nodes at once while enough of them stay alive. So the scaling changes the number of workers with the same load, and the clients stay fixed. With 7 PCs:
@@ -123,18 +140,16 @@ The lab session lasts two hours, so the plan takes 70 minutes and leaves the res
 
 32 to 42 min: start the services of PC4 and PC5 again. Central failures under load: one worker down, then PC4 and PC5 down together with `-StartAt` (two workers stay alive and the replica set keeps its majority). Last, the limit test: two MongoDB members down at once, so the replica set has no primary. Integrity check after each one.
 
-42 to 47 min: stop the central workers and start the replicated design on PC2 to PC5.
+42 to 47 min: save the logs of the central design on every PC, then stop the central workers and start the replicated design on PC2 to PC5.
 
 47 to 57 min: 2,000 books again, integrity check, the same scaling runs as for central.
 
 57 to 67 min: replicated failures: one worker down, two workers down together, then all search instances restarted with `SNAPSHOT_WAIT_MS=10000` (each one asks for a resync, see the known limits). Integrity check after each one.
 
-67 to 70 min: collect every run and check that each one has its configuration recorded.
+67 to 70 min: save the logs of the replicated design on every PC, collect every run, check that each one has its configuration recorded, and download the logs of both designs.
 
 If something changes during the session, the run id and `record-run.ps1` keep track of it. If the clients do not load the cluster enough and their CPU stays low, raise the users per client. If a client reaches 95 % CPU, the client is the bottleneck: PC5 becomes a client (`stop-node.ps1` and nothing else to start, since clients only run `run-load.ps1`), which leaves 1 gateway, 3 workers and 3 clients. Then the scaling is 3, 2 and 1 workers, the one with 1 worker only as a baseline, and the failure of two nodes leaves one alive. With fewer PCs, clients go before workers; the minimum is 1 gateway, 3 workers (the three MongoDB members) and 1 client. With more PCs, the extra ones become clients.
 
 ## Known limits
-
-The datalake is still a Docker volume of each PC. Until the S3 datalake exists, ingestion and indexing have to run on the same PC, or indexing will not find the books another PC downloaded. The compose files already pass the S3 settings with `DATALAKE_BACKEND=s3`.
 
 A search instance of the replicated design that restarts cannot rely on its own snapshot, even on the same PC. The books it applied after its last snapshot were already acknowledged to the broker, so they are not in its queue anymore. It waits `SNAPSHOT_WAIT_MS` for a newer snapshot and then asks indexing for a resync. In the tests it came back in 12 s with every book only because the resync is still simulated; with the real resync events every restart makes indexing send the 2,020 books again. For the step where all search instances restart at once, indexing will answer all the requests with a single resend.
