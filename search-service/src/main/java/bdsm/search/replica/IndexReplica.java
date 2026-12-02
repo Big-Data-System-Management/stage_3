@@ -43,6 +43,7 @@ public class IndexReplica implements ReadinessCheck {
     private Long lastSnapshotAt;
     private boolean resyncDone;
     private long resyncRequestedAt;
+    private volatile long lastBookAt;
     private Long lastEmptyCheckAt;
     private Long emptySince;
 
@@ -59,6 +60,7 @@ public class IndexReplica implements ReadinessCheck {
     public void apply(BookProcessed book) {
         index.apply(book);
         booksSinceSnapshot.incrementAndGet();
+        if (phase == Phase.RESYNCING) lastBookAt = clock.getAsLong();
     }
 
     public synchronized void subscribed() {
@@ -110,8 +112,9 @@ public class IndexReplica implements ReadinessCheck {
 
     private void requestResyncAgainIfTimedOut() throws Exception {
         long now = clock.getAsLong();
-        if (now - resyncRequestedAt < settings.resyncTimeoutMs()) return;
-        System.err.printf("[Search] Instance %s got no answer to its resync in %d ms, asking again%n",
+        long lastSign = Math.max(resyncRequestedAt, lastBookAt);
+        if (now - lastSign < settings.resyncTimeoutMs()) return;
+        System.err.printf("[Search] Instance %s got no books nor answer to its resync in %d ms, asking again%n",
                 settings.instanceId(), settings.resyncTimeoutMs());
         resync.requestResync(settings.instanceId());
         resyncRequestedAt = now;

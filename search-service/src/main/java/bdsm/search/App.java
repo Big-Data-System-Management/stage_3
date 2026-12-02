@@ -12,7 +12,6 @@ import bdsm.search.events.IndexUpdates;
 import bdsm.search.query.SearchService;
 import bdsm.search.readiness.MongoReadinessCheck;
 import bdsm.search.replica.IndexReplica;
-import bdsm.search.replica.LocalResync;
 import bdsm.search.replica.ReplicaTicker;
 import bdsm.search.snapshot.FolderSnapshotStore;
 import bdsm.search.repository.BookRepository;
@@ -80,10 +79,10 @@ public class App {
         InMemoryIndex index = new InMemoryIndex();
         EventBus events = EventBus.fromConfig();
         resources.add(events);
-        LocalResync resync = new LocalResync();
         IndexReplica replica = new IndexReplica(index,
                 new FolderSnapshotStore(Config.getPath("SNAPSHOT_DIR", "snapshots")),
-                IndexUpdates.queueMonitor(events, instanceId), resync, System::currentTimeMillis,
+                IndexUpdates.queueMonitor(events, instanceId), IndexUpdates.resyncRequester(events),
+                System::currentTimeMillis,
                 new IndexReplica.Settings(instanceId,
                         Config.getInt("SNAPSHOT_INTERVAL_BOOKS", 500),
                         Config.getInt("SNAPSHOT_MAX_AGE_MS", 30_000),
@@ -93,10 +92,7 @@ public class App {
         IndexUpdates.subscribe(events, instanceId, replica);
         checks.add(new BrokerReadinessCheck(events::isConnected));
         checks.add(replica);
-        ReplicaTicker ticker = new ReplicaTicker(() -> {
-            replica.tick();
-            resync.completeIfRequested(replica);
-        }, Config.getInt("REPLICA_TICK_MS", 1_000));
+        ReplicaTicker ticker = new ReplicaTicker(replica::tick, Config.getInt("REPLICA_TICK_MS", 1_000));
         resources.add(0, ticker);
         ticker.start();
         return index;

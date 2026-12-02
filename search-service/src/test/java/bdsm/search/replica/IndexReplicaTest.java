@@ -102,6 +102,24 @@ class IndexReplicaTest {
     }
 
     @Test
+    void aResyncThatKeepsSendingBooksIsNotRequestedAgainHoweverLongItTakes() throws Exception {
+        replica.subscribed();
+        replica.tick();
+
+        clock.addAndGet(RESYNC_TIMEOUT - 1);
+        replica.apply(processed(ALICE, "alice"));
+        clock.addAndGet(RESYNC_TIMEOUT - 1);
+        replica.apply(processed(HAMLET, "hamlet"));
+        clock.addAndGet(RESYNC_TIMEOUT - 1);
+        replica.tick();
+        assertEquals(1, resyncRequests.size());
+
+        clock.addAndGet(1);
+        replica.tick();
+        assertEquals(2, resyncRequests.size());
+    }
+
+    @Test
     void withoutAnySnapshotTheReplicaAsksForAResyncRightAway() throws Exception {
         replica.subscribed();
 
