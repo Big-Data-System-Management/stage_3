@@ -17,4 +17,4 @@ target/
 # Python cache
 __pycache__/
 
-deploy/**/.env
+devops/**/.env
