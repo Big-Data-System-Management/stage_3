@@ -48,7 +48,7 @@ mongo=PC2,PC3,PC4
 clients=PC6@10.22.146.15,PC7@10.22.146.16
 ```
 
-`java.service`, `java.search` and `mongo.cache.gb` set the memory of the services; with `auto` and `0` each agent works it out from the memory of its Docker VM. In 8 GB that gives a MongoDB cache of 1 GB, `-Xmx768m` for ingestion and indexing and `-Xmx1536m` for search.
+`book.source` is the folder ingestion reads the books from, `/app/books` (the books image) by default. `java.service`, `java.search` and `mongo.cache.gb` set the memory of the services; with `auto` and `0` each agent works it out from the memory of its Docker VM. In 8 GB that gives a MongoDB cache of 1 GB, `-Xmx768m` for ingestion and indexing and `-Xmx1536m` for search.
 
 ### Commands
 
@@ -116,12 +116,12 @@ If a client reaches 95 % CPU, the client is the bottleneck: PC5 becomes a client
 
 A search instance of the replicated design that restarts cannot rely on its own snapshot, even on the same PC. The books it applied after its last snapshot were already acknowledged to the broker, so they are not in its queue anymore. It waits `SNAPSHOT_WAIT_MS` for a newer snapshot and then asks indexing for a resync, and while it waits it answers with an incomplete index. Until search reports `/ready` and Consul checks it, the gateway sends it searches anyway, so failures of the replicated design are not valid yet.
 
-The integration tests run on a PC deployed alone with `plans/local.example.properties`, since they expect every consumer of the broker to be on that PC. `Stack.java` stops and starts the `stage3-<service>` containers with `docker`, and `ReplicasIT` adds a second indexing container with the same image and settings and removes it at the end. The tests write books to the same datalake as the cluster:
+The integration tests run on a PC deployed alone with `plans/local.example.properties` and `book.source=/app/sample_dataset`, since they expect every consumer of the broker to be on that PC and request books of `sample_dataset`. `Stack.java` stops and starts the `stage3-<service>` containers with `docker`, and `ReplicasIT` adds a second indexing container with the same image and settings and removes it at the end. They wait for `/status` of every container they start. The tests write books to the same datalake as the cluster:
 
 ```powershell
 $env:DATALAKE_BACKEND = "s3"; $env:DATALAKE_S3_ENDPOINT = "http://localhost:7070"
 $env:DATALAKE_S3_ACCESS_KEY = "stage3"; $env:DATALAKE_S3_SECRET_KEY = "stage3-secret"
-mvn -B -Pintegration -DskipTests package
+mvn -B -Pintegration -DskipTests install
 mvn -B -Pintegration -pl integration test
 ```
 
