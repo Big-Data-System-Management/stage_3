@@ -18,7 +18,7 @@ class NodeLayoutTest {
     private static final Node GATEWAY = new Node("PC1", "10.22.146.10");
     private static final List<Node> WORKERS = List.of(new Node("PC2", "10.22.146.11"), new Node("PC3", "10.22.146.12"),
             new Node("PC4", "10.22.146.13"), new Node("PC5", "10.22.146.14"));
-    private static final Settings SETTINGS = new Settings(7900, "secret", "latest", "latest", 80, "auto", "auto", 0, 60000, "/status", true);
+    private static final Settings SETTINGS = new Settings(7900, "secret", "latest", "latest", 80, "auto", "auto", 0, 60000, "/status", true, "/app/books");
     private static final ClusterPlan CENTRAL = new ClusterPlan(Design.CENTRAL, GATEWAY, WORKERS, List.of("PC2", "PC3", "PC4"),
             List.of(new Node("PC6", "10.22.146.15")), SETTINGS);
 

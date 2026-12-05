@@ -1,12 +1,18 @@
 package bdsm.automation.infrastructure.adapters.http;
 
+import bdsm.automation.architecture.domain.Images;
+import bdsm.automation.architecture.model.ChaosOrder;
 import bdsm.automation.architecture.model.CommandResult;
 import bdsm.automation.architecture.model.Design;
+import bdsm.automation.architecture.model.LoadOrder;
 import bdsm.automation.architecture.model.NodeOrder;
 import bdsm.automation.architecture.model.Role;
 import bdsm.automation.architecture.operations.CheckNode;
 import bdsm.automation.architecture.operations.DeployNode;
 import bdsm.automation.architecture.operations.DescribeNode;
+import bdsm.automation.architecture.operations.ReadBookIds;
+import bdsm.automation.architecture.operations.RunChaosOnNode;
+import bdsm.automation.architecture.operations.RunLoadOnNode;
 import bdsm.automation.architecture.operations.StopNode;
 import bdsm.automation.architecture.ports.Containers;
 import com.sun.net.httpserver.HttpExchange;
@@ -35,11 +41,14 @@ public class AgentServer {
     private final StopNode stop;
     private final CheckNode check;
     private final Containers containers;
+    private final RunLoadOnNode load;
+    private final RunChaosOnNode chaos;
+    private final ReadBookIds bookIds;
     private final Object lock = new Object();
     private HttpServer server;
 
     public AgentServer(int port, String token, DescribeNode describe, DeployNode deploy, StopNode stop, CheckNode check,
-                       Containers containers) {
+                       Containers containers, RunLoadOnNode load, RunChaosOnNode chaos, ReadBookIds bookIds) {
         if (token == null || token.isBlank()) throw new IllegalArgumentException("The agent needs a token");
         this.port = port;
         this.token = token;
@@ -48,6 +57,9 @@ public class AgentServer {
         this.stop = stop;
         this.check = check;
         this.containers = containers;
+        this.load = load;
+        this.chaos = chaos;
+        this.bookIds = bookIds;
     }
 
     public void start() throws IOException {
@@ -85,6 +97,38 @@ public class AgentServer {
                 return;
             }
             text(exchange, 200, containers.logs(container, Integer.parseInt(query.getOrDefault("tail", "200"))));
+        });
+        route("GET", "/logs/all", exchange -> {
+            String container = query(exchange).getOrDefault("container", "");
+            if (!container.startsWith("stage3-")) {
+                json(exchange, 400, Map.of("error", "only stage3 containers"));
+                return;
+            }
+            text(exchange, 200, containers.allLogs(container));
+        });
+        route("POST", "/load", exchange -> {
+            LoadOrder order = read(exchange, LoadOrder.class);
+            if (!Images.isProjectImage(order.image())) {
+                json(exchange, 400, Map.of("error", "only project images"));
+                return;
+            }
+            json(exchange, 200, load.execute(order));
+        });
+        route("POST", "/chaos", exchange -> {
+            ChaosOrder order = read(exchange, ChaosOrder.class);
+            if (order.containers().isEmpty() || !order.containers().stream().allMatch(name -> name.startsWith("stage3-"))) {
+                json(exchange, 400, Map.of("error", "only stage3 containers"));
+                return;
+            }
+            json(exchange, 200, chaos.execute(order));
+        });
+        route("GET", "/books/ids", exchange -> {
+            String image = query(exchange).getOrDefault("image", "");
+            if (!Images.isProjectImage(image)) {
+                json(exchange, 400, Map.of("error", "only project images"));
+                return;
+            }
+            json(exchange, 200, bookIds.execute(image));
         });
         server.start();
     }

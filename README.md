@@ -380,7 +380,7 @@ Expected result: 49 tests, 0 failures.
 | `RedeliveryIT` | 1 | A failing event with the broker redelivery plugin | Tried 6 times (1 + 5 redeliveries) before `ActiveMQ.DLQ` |
 | `ReplicasIT` | 1 | Two indexing replicas with 12 books | Each `BookIndexed` arrives once and both replicas work |
 
-These tests do not run in `mvn clean package`: the `integration` module only exists with the `-Pintegration` profile.
+These tests do not run in `mvn clean package`: the `integration` module only exists with the `-Pintegration` profile. They run against the containers of one PC, as explained in `devops/README.md`.
 
 ---
 

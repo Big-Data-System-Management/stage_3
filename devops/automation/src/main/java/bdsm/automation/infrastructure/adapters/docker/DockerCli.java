@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public class DockerCli implements Containers {
@@ -93,6 +94,38 @@ public class DockerCli implements Containers {
     @Override
     public CommandResult start(List<String> containers) {
         return containers.isEmpty() ? new CommandResult(0, "") : docker(prepend("start", containers), null, Duration.ofMinutes(2));
+    }
+
+    @Override
+    public CommandResult pause(List<String> containers) {
+        return containers.isEmpty() ? new CommandResult(0, "") : docker(prepend("pause", containers), null, SHORT);
+    }
+
+    @Override
+    public CommandResult unpause(List<String> containers) {
+        return containers.isEmpty() ? new CommandResult(0, "") : docker(prepend("unpause", containers), null, SHORT);
+    }
+
+    @Override
+    public CommandResult runImage(String image, Map<String, String> environment, Path hostFolder, String containerFolder,
+                                  List<String> arguments, Duration timeout) {
+        List<String> command = new ArrayList<>(List.of("run", "--rm"));
+        environment.forEach((name, value) -> {
+            command.add("-e");
+            command.add(name + "=" + value);
+        });
+        if (hostFolder != null) {
+            command.add("-v");
+            command.add(hostFolder.toAbsolutePath() + ":" + containerFolder);
+        }
+        command.add(image);
+        command.addAll(arguments);
+        return docker(command, null, timeout);
+    }
+
+    @Override
+    public String allLogs(String container) {
+        return docker(List.of("logs", "--timestamps", container), null, LONG).output();
     }
 
     @Override
