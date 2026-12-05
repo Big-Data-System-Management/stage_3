@@ -9,7 +9,7 @@ import java.util.Map;
 
 public final class ChaosPlans {
 
-    public static final String FORMAT = "NODE:container+container:kill|stop|pause:DOWN_SECONDS@AT_SECOND, several separated by ;";
+    public static final String FORMAT = "NODE:container+container:kill|stop|pause:DOWN_SECONDS@AT_SECOND (counted from the end of the warm-up), several separated by ;";
     private static final String PREFIX = "stage3-";
     private static final Map<String, Integer> PORTS = Map.of("stage3-ingestion", 7001, "stage3-indexing", 7002, "stage3-search", 7003);
 
