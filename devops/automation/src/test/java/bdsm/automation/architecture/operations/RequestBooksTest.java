@@ -50,16 +50,35 @@ class RequestBooksTest {
         assertTrue(results.files.get("r/r-books-summary.csv").contains("PC2,,1,"));
     }
 
+    @Test
+    void failsWithoutRequestingWhenAWorkerGivesNoBookCount() throws Exception {
+        FakeAgents agents = new FakeAgents();
+        agents.ids = List.of(11, 12, 13);
+        List<Integer> requested = new ArrayList<>();
+        List<String> lines = new ArrayList<>();
+        RequestBooks books = new RequestBooks(agents, (host, ids, node) -> requested.addAll(ids),
+                probe(OptionalLong.of(0), OptionalLong.empty()), new MemoryResults(), lines::add);
+
+        assertFalse(books.execute(PLAN, "r", 0, 2, Duration.ofMillis(1)));
+        assertTrue(requested.isEmpty());
+        assertTrue(lines.get(0).contains("PC2 (http://10.0.0.2:7003/ready)"));
+        assertTrue(lines.get(0).contains("PC3 (http://10.0.0.3:7003/ready)"));
+    }
+
     private static ClusterProbe probe(long books) {
+        return probe(OptionalLong.of(books), OptionalLong.of(books));
+    }
+
+    private static ClusterProbe probe(OptionalLong stored, OptionalLong ready) {
         return new ClusterProbe() {
             @Override
             public OptionalLong readyBooks(String instanceUrl) {
-                return OptionalLong.of(books);
+                return ready;
             }
 
             @Override
             public OptionalLong storedBooks(String ingestionUrl) {
-                return OptionalLong.of(books);
+                return stored;
             }
 
             @Override
