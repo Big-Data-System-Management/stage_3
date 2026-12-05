@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class RunRecordsTest {
 
-    private static final Settings SETTINGS = new Settings(7900, "secret", "latest", "latest", 80, "auto", "auto", 0, 60000, "/ready", true);
+    private static final Settings SETTINGS = new Settings(7900, "secret", "latest", "latest", 80, "auto", "auto", 0, 60000, "/ready", true, "/app/books");
     private static final ClusterPlan PLAN = new ClusterPlan(Design.CENTRAL, new Node("PC1", "10.22.146.10"),
             List.of(new Node("PC2", "10.22.146.11"), new Node("PC3", "10.22.146.12"), new Node("PC4", "10.22.146.13")),
             List.of("PC2", "PC3", "PC4"), List.of(new Node("PC6", "10.22.146.15")), SETTINGS);

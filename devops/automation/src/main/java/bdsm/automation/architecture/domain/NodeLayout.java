@@ -52,7 +52,7 @@ public final class NodeLayout {
         values.put("BROKER_TAG", plan.settings().imageTag());
         values.put("GATEWAY_TAG", plan.settings().imageTag());
         values.put("BOOKS_TAG", plan.settings().booksTag());
-        values.put("BOOK_SOURCE", "/app/books");
+        values.put("BOOK_SOURCE", plan.settings().bookSource());
         values.put("SNAPSHOT_WAIT_MS", String.valueOf(plan.settings().snapshotWaitMs()));
         values.put("SEARCH_CHECK_PATH", plan.settings().searchCheckPath());
         putIfSet(values, "SERVICE_JAVA_OPTS", plan.settings().serviceJavaOpts());

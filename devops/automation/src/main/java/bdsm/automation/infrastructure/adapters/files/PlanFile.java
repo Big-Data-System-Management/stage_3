@@ -39,7 +39,8 @@ public final class PlanFile {
                 Double.parseDouble(values.getProperty("mongo.cache.gb", "0")),
                 Integer.parseInt(values.getProperty("snapshot.wait.ms", "60000")),
                 values.getProperty("search.check.path", "/status"),
-                Boolean.parseBoolean(values.getProperty("pull", "true")));
+                Boolean.parseBoolean(values.getProperty("pull", "true")),
+                values.getProperty("book.source", "/app/books"));
         Design design = Design.parse(values.getProperty("design", "central"));
         return new ClusterPlan(design, Node.parse(required(values, "gateway")), nodes(required(values, "workers")),
                 names(values.getProperty("mongo", "")),

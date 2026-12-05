@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RequestBooksTest {
 
-    private static final Settings SETTINGS = new Settings(7900, "secret", "latest", "latest", 80, "auto", "auto", 0, 60000, "/ready", true);
+    private static final Settings SETTINGS = new Settings(7900, "secret", "latest", "latest", 80, "auto", "auto", 0, 60000, "/ready", true, "/app/books");
     private static final ClusterPlan PLAN = new ClusterPlan(Design.REPLICATED, new Node("PC1", "10.0.0.1"),
             List.of(new Node("PC2", "10.0.0.2"), new Node("PC3", "10.0.0.3")), List.of(), List.of(), SETTINGS);
 

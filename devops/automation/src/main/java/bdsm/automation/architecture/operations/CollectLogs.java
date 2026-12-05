@@ -8,7 +8,9 @@ import bdsm.automation.architecture.ports.Agents;
 import bdsm.automation.architecture.ports.Results;
 import bdsm.automation.architecture.ports.ServiceCatalog;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 public class CollectLogs {
@@ -29,7 +31,9 @@ public class CollectLogs {
         String folder = "logs-" + label;
         boolean ok = true;
         int saved = 0;
+        Set<String> visited = new HashSet<>();
         for (Node node : plan.nodes()) {
+            if (!visited.add(node.address())) continue;
             try {
                 List<String> names = agents.containers(node).stream().map(ContainerState::name).toList();
                 for (String name : names) {
