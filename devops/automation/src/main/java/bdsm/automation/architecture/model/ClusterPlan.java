@@ -1,7 +1,10 @@
 package bdsm.automation.architecture.model;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 public record ClusterPlan(Design design, Node gateway, List<Node> workers, List<String> mongoNames,
@@ -11,6 +14,13 @@ public record ClusterPlan(Design design, Node gateway, List<Node> workers, List<
         workers = List.copyOf(workers);
         mongoNames = List.copyOf(mongoNames);
         clients = List.copyOf(clients);
+        Set<String> names = new HashSet<>();
+        for (Node node : Stream.of(List.of(gateway), workers, clients).flatMap(List::stream).toList()) {
+            if (!names.add(node.name().toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("The name " + node.name() + " is used twice in the plan; give every role its own "
+                        + "name, also when two roles run on the same PC");
+            }
+        }
         for (String name : mongoNames) {
             if (workers.stream().noneMatch(worker -> worker.name().equals(name))) {
                 throw new IllegalArgumentException("MongoDB member " + name + " is not one of the workers");

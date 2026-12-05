@@ -10,6 +10,7 @@ import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanFileTest {
 
@@ -35,6 +36,28 @@ class PlanFileTest {
         assertEquals("10.22.146.12", plan.node("pc3").orElseThrow().address());
         assertEquals(8080, plan.settings().gatewayPort());
         assertEquals(7900, plan.settings().agentPort());
+    }
+
+    @Test
+    void rejectsTheSameNameForTwoRolesEvenOnTheSamePc() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> PlanFile.parse(properties("""
+                agent.token=abc
+                gateway=PC1@192.168.1.129
+                workers=pc1@192.168.1.129
+                mongo=pc1
+                """)));
+        assertTrue(error.getMessage().contains("used twice"));
+    }
+
+    @Test
+    void acceptsTwoRolesOnTheSamePcWithDifferentNames() throws IOException {
+        ClusterPlan plan = PlanFile.parse(properties("""
+                agent.token=abc
+                gateway=GATEWAY@192.168.1.129
+                workers=WORKER@192.168.1.129
+                mongo=WORKER
+                """));
+        assertEquals(2, plan.nodes().size());
     }
 
     @Test
