@@ -95,7 +95,9 @@ public class RequestBooks {
         }
         results.write(runId, runId + "-books-summary.csv", summary.toString());
         progress.accept("Saved " + runId + "-books.csv and " + runId + "-books-summary.csv in " + results.folder(runId));
-        return completeAt.size() == instances.size();
+        boolean complete = completeAt.size() == instances.size();
+        progress.accept(complete ? "Every instance has every book" : "Some instances did not get every book");
+        return complete;
     }
 
     private List<String> silentInstances(Map<String, String> instances, Duration wait) throws InterruptedException {

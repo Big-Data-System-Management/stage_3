@@ -61,6 +61,7 @@ class RequestBooksTest {
 
         assertFalse(books.execute(PLAN, "r", 0, 2, Duration.ofMillis(1)));
         assertTrue(requested.isEmpty());
+        assertEquals(1, lines.size());
         assertTrue(lines.get(0).contains("PC2 (http://10.0.0.2:7003/ready)"));
         assertTrue(lines.get(0).contains("PC3 (http://10.0.0.3:7003/ready)"));
     }
