@@ -5,7 +5,9 @@ import bdsm.automation.architecture.model.ContainerState;
 import bdsm.automation.architecture.model.DockerInfo;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public interface Containers {
@@ -30,6 +32,13 @@ public interface Containers {
 
     CommandResult start(List<String> containers);
 
+    CommandResult pause(List<String> containers);
+
+    CommandResult unpause(List<String> containers);
+
+    CommandResult runImage(String image, Map<String, String> environment, Path hostFolder, String containerFolder,
+                           List<String> arguments, Duration timeout);
+
     String logs(String container, int tail);
 
     CommandResult runImage(String image, List<String> volumes, String workdir, List<String> command);
@@ -37,4 +46,5 @@ public interface Containers {
     CommandResult build(Path context, Path dockerfile, String tag);
 
     CommandResult push(String tag);
+    String allLogs(String container);
 }

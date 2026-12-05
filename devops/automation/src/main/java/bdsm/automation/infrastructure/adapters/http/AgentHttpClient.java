@@ -1,9 +1,13 @@
 package bdsm.automation.infrastructure.adapters.http;
 
+import bdsm.automation.architecture.model.ChaosOrder;
+import bdsm.automation.architecture.model.ChaosOutcome;
 import bdsm.automation.architecture.model.Check;
 import bdsm.automation.architecture.model.CommandResult;
 import bdsm.automation.architecture.model.ContainerState;
 import bdsm.automation.architecture.model.Design;
+import bdsm.automation.architecture.model.LoadOrder;
+import bdsm.automation.architecture.model.LoadOutcome;
 import bdsm.automation.architecture.model.Node;
 import bdsm.automation.architecture.model.NodeInfo;
 import bdsm.automation.architecture.model.NodeOrder;
@@ -74,6 +78,27 @@ public class AgentHttpClient implements Agents {
     @Override
     public String logs(Node node, String container, int tail) {
         return get(node, "/logs?container=" + URLEncoder.encode(container, StandardCharsets.UTF_8) + "&tail=" + tail, QUICK);
+    }
+
+    @Override
+    public String allLogs(Node node, String container) {
+        return get(node, "/logs/all?container=" + URLEncoder.encode(container, StandardCharsets.UTF_8), SLOW);
+    }
+
+    @Override
+    public LoadOutcome load(Node node, LoadOrder order) {
+        return Json.GSON.fromJson(post(node, "/load", order, SLOW), LoadOutcome.class);
+    }
+
+    @Override
+    public ChaosOutcome chaos(Node node, ChaosOrder order) {
+        return Json.GSON.fromJson(post(node, "/chaos", order, SLOW), ChaosOutcome.class);
+    }
+
+    @Override
+    public List<Integer> bookIds(Node node, String booksImage) {
+        return Json.GSON.fromJson(get(node, "/books/ids?image=" + URLEncoder.encode(booksImage, StandardCharsets.UTF_8), SLOW),
+                new TypeToken<List<Integer>>() { }.getType());
     }
 
     private String get(Node node, String path, Duration timeout) {

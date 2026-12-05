@@ -1,9 +1,13 @@
 package bdsm.automation.architecture.ports;
 
+import bdsm.automation.architecture.model.ChaosOrder;
+import bdsm.automation.architecture.model.ChaosOutcome;
 import bdsm.automation.architecture.model.Check;
 import bdsm.automation.architecture.model.CommandResult;
 import bdsm.automation.architecture.model.ContainerState;
 import bdsm.automation.architecture.model.Design;
+import bdsm.automation.architecture.model.LoadOrder;
+import bdsm.automation.architecture.model.LoadOutcome;
 import bdsm.automation.architecture.model.Node;
 import bdsm.automation.architecture.model.NodeInfo;
 import bdsm.automation.architecture.model.NodeOrder;
@@ -28,4 +32,12 @@ public interface Agents {
     List<Check> check(Node node, String gatewayAddress, int gatewayPort, List<String> peers);
 
     String logs(Node node, String container, int tail);
+
+    String allLogs(Node node, String container);
+
+    LoadOutcome load(Node node, LoadOrder order);
+
+    ChaosOutcome chaos(Node node, ChaosOrder order);
+
+    List<Integer> bookIds(Node node, String booksImage);
 }
