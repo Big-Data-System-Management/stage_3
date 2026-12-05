@@ -10,11 +10,11 @@
     <packaging>pom</packaging>
 
     <modules>
-        <module>common</module>
-        <module>ingestion-service</module>
-        <module>indexing-service</module>
-        <module>search-service</module>
-        <module>feeder</module>
+        <module>services/common</module>
+        <module>services/ingestion-service</module>
+        <module>services/indexing-service</module>
+        <module>services/search-service</module>
+        <module>services/feeder</module>
     </modules>
 
     <properties>
@@ -203,7 +203,7 @@
         <profile>
             <id>integration</id>
             <modules>
-                <module>integration</module>
+                <module>services/integration</module>
             </modules>
         </profile>
     </profiles>
