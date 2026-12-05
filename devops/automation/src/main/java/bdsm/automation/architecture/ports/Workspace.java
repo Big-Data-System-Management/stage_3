@@ -8,6 +8,8 @@ import java.util.Map;
 
 public interface Workspace {
 
+    Path repository();
+
     Path composeFile(Design design, Role role);
 
     boolean hasEnvironment(Design design);

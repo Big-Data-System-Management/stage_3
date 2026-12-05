@@ -35,6 +35,11 @@ public class FileWorkspace implements Workspace {
     }
 
     @Override
+    public Path repository() {
+        return devops.getParent();
+    }
+
+    @Override
     public Path composeFile(Design design, Role role) {
         Path file = devops.resolve(design.folder()).resolve(role.composeName());
         if (!Files.exists(file)) throw new IllegalArgumentException("No compose file " + file);

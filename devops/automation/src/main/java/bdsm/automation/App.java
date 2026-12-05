@@ -3,13 +3,16 @@ package bdsm.automation;
 import bdsm.automation.architecture.model.CatalogEntry;
 import bdsm.automation.architecture.model.Check;
 import bdsm.automation.architecture.model.ClusterPlan;
+import bdsm.automation.architecture.model.CommandResult;
 import bdsm.automation.architecture.model.Design;
 import bdsm.automation.architecture.model.InstanceHealth;
 import bdsm.automation.architecture.model.Node;
+import bdsm.automation.architecture.operations.BuildProject;
 import bdsm.automation.architecture.operations.CheckCluster;
 import bdsm.automation.architecture.operations.CheckNode;
 import bdsm.automation.architecture.operations.ClusterStatus;
 import bdsm.automation.architecture.operations.DeployCluster;
+import bdsm.automation.architecture.operations.DeliverImages;
 import bdsm.automation.architecture.operations.DeployNode;
 import bdsm.automation.architecture.operations.DescribeNode;
 import bdsm.automation.architecture.operations.StopCluster;
@@ -46,6 +49,8 @@ public final class App {
               automation status --plan FILE [--design central|replicated]
               automation stop   --plan FILE [--design central|replicated] [--remove-data]
               automation logs   --plan FILE --node NAME --container NAME [--tail 200]
+              automation build  [--skip-tests] [--devops DIR]
+              automation deliver [--tag latest] [--push] [--devops DIR]
             """;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 
@@ -72,6 +77,8 @@ public final class App {
             case "status" -> status(plan(options));
             case "stop" -> stop(plan(options), flags.contains("remove-data"));
             case "logs" -> logs(plan(options), options);
+            case "build" -> build(options, flags.contains("skip-tests"));
+            case "deliver" -> deliver(options, flags.contains("push"));
             default -> {
                 System.err.print(USAGE);
                 yield 64;
@@ -83,8 +90,7 @@ public final class App {
     private static int agent(Map<String, String> options) throws Exception {
         OperatingSystem system = OperatingSystems.detect();
         Containers containers = new DockerCli(system);
-        Workspace workspace = new FileWorkspace(options.containsKey("devops")
-                ? Path.of(options.get("devops")) : FileWorkspace.locate(Path.of("")));
+        Workspace workspace = workspace(options);
         String prefix = options.getOrDefault("lab-prefix", "10.22.");
         int port = Integer.parseInt(options.getOrDefault("port", "7900"));
         AgentServer server = new AgentServer(port, options.get("token"), new DescribeNode(system, containers, prefix),
@@ -147,6 +153,26 @@ public final class App {
         Node node = plan.node(required(options, "node")).orElseThrow(() -> new IllegalArgumentException("No node " + options.get("node") + " in the plan"));
         System.out.print(agents(plan).logs(node, required(options, "container"), Integer.parseInt(options.getOrDefault("tail", "200"))));
         return 0;
+    }
+
+    private static int build(Map<String, String> options, boolean skipTests) {
+        Containers containers = new DockerCli(OperatingSystems.detect());
+        log("Building the services with Maven in " + BuildProject.MAVEN_IMAGE + (skipTests ? ", without tests" : ""));
+        CommandResult result = new BuildProject(workspace(options), containers).execute(skipTests);
+        System.out.print(result.output());
+        log(result.ok() ? "Build finished" : "Build failed");
+        return result.ok() ? 0 : 1;
+    }
+
+    private static int deliver(Map<String, String> options, boolean push) {
+        Containers containers = new DockerCli(OperatingSystems.detect());
+        boolean ok = new DeliverImages(workspace(options), containers, App::log).execute(options.getOrDefault("tag", "latest"), push);
+        log(ok ? "Images ready" : "Delivery failed");
+        return ok ? 0 : 1;
+    }
+
+    private static Workspace workspace(Map<String, String> options) {
+        return new FileWorkspace(options.containsKey("devops") ? Path.of(options.get("devops")) : FileWorkspace.locate(Path.of("")));
     }
 
     private static ClusterPlan plan(Map<String, String> options) throws Exception {

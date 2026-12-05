@@ -100,6 +100,30 @@ public class DockerCli implements Containers {
         return docker(List.of("logs", "--tail", String.valueOf(tail), container), null, SHORT).output();
     }
 
+    @Override
+    public CommandResult runImage(String image, List<String> volumes, String workdir, List<String> command) {
+        List<String> arguments = new ArrayList<>(List.of("run", "--rm"));
+        for (String volume : volumes) {
+            arguments.add("-v");
+            arguments.add(volume);
+        }
+        arguments.add("-w");
+        arguments.add(workdir);
+        arguments.add(image);
+        arguments.addAll(command);
+        return docker(arguments, null, LONG);
+    }
+
+    @Override
+    public CommandResult build(Path context, Path dockerfile, String tag) {
+        return docker(List.of("build", "-f", dockerfile.toString(), "-t", tag, context.toString()), context, LONG);
+    }
+
+    @Override
+    public CommandResult push(String tag) {
+        return docker(List.of("push", tag), null, LONG);
+    }
+
     private CommandResult compose(Path composeFile, List<String> profiles, List<String> arguments, Duration timeout) {
         List<String> command = new ArrayList<>(List.of("compose", "-f", composeFile.toString()));
         for (String profile : profiles) {

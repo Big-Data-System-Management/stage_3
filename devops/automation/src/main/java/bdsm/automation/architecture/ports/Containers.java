@@ -31,4 +31,10 @@ public interface Containers {
     CommandResult start(List<String> containers);
 
     String logs(String container, int tail);
+
+    CommandResult runImage(String image, List<String> volumes, String workdir, List<String> command);
+
+    CommandResult build(Path context, Path dockerfile, String tag);
+
+    CommandResult push(String tag);
 }
