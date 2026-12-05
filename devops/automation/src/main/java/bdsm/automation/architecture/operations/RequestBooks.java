@@ -11,6 +11,7 @@ import bdsm.automation.architecture.ports.ClusterProbe;
 import bdsm.automation.architecture.ports.Results;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -24,6 +25,7 @@ public class RequestBooks {
     private static final long POLL_MS = 2_000;
     private static final long REPORT_MS = 10_000;
     private static final String DATALAKE = "datalake";
+    private static final Duration ANSWER_WAIT = Duration.ofSeconds(30);
 
     private final Agents agents;
     private final BookRequests requests;
@@ -46,6 +48,12 @@ public class RequestBooks {
         Map<String, String> instances = new LinkedHashMap<>();
         instances.put(DATALAKE, "http://" + workers.get(0).address() + ":7001");
         for (Node worker : workers) instances.put(worker.name(), "http://" + worker.address() + ":7003");
+        List<String> silent = silentInstances(instances, stall.compareTo(ANSWER_WAIT) < 0 ? stall : ANSWER_WAIT);
+        if (!silent.isEmpty()) {
+            progress.accept("No book count from " + String.join(", ", silent) + ". Check that the services are running and that"
+                    + " the image is current: the workers must answer /ready and ingestion /ingest/list with their books.");
+            return false;
+        }
         int target = ids.size();
         long requestedAt = System.currentTimeMillis();
         requests.request(plan.gateway().address(), ids, "automation");
@@ -61,8 +69,7 @@ public class RequestBooks {
             Thread.sleep(POLL_MS);
             long now = System.currentTimeMillis();
             for (Map.Entry<String, String> instance : instances.entrySet()) {
-                OptionalLong value = instance.getKey().equals(DATALAKE) ? probe.storedBooks(instance.getValue())
-                        : probe.readyBooks(instance.getValue());
+                OptionalLong value = count(instance.getKey(), instance.getValue());
                 if (value.isEmpty()) continue;
                 Long previous = books.put(instance.getKey(), value.getAsLong());
                 if (previous == null || previous != value.getAsLong()) lastChange = now;
@@ -89,5 +96,24 @@ public class RequestBooks {
         results.write(runId, runId + "-books-summary.csv", summary.toString());
         progress.accept("Saved " + runId + "-books.csv and " + runId + "-books-summary.csv in " + results.folder(runId));
         return completeAt.size() == instances.size();
+    }
+
+    private List<String> silentInstances(Map<String, String> instances, Duration wait) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + wait.toMillis();
+        List<String> silent = new ArrayList<>();
+        while (true) {
+            silent.clear();
+            for (Map.Entry<String, String> instance : instances.entrySet()) {
+                if (count(instance.getKey(), instance.getValue()).isEmpty()) {
+                    silent.add(instance.getKey() + " (" + instance.getValue() + (instance.getKey().equals(DATALAKE) ? "/ingest/list" : "/ready") + ")");
+                }
+            }
+            if (silent.isEmpty() || System.currentTimeMillis() >= deadline) return silent;
+            Thread.sleep(POLL_MS);
+        }
+    }
+
+    private OptionalLong count(String name, String url) {
+        return name.equals(DATALAKE) ? probe.storedBooks(url) : probe.readyBooks(url);
     }
 }
