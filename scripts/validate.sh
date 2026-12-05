@@ -44,7 +44,7 @@ fi
 result=${PIPESTATUS[0]}
 
 mkdir -p "$REPORT_DIR"
-cp integration/target/surefire-reports/*.txt "$REPORT_DIR" 2>/dev/null || true
+cp services/integration/target/surefire-reports/*.txt "$REPORT_DIR" 2>/dev/null || true
 grep -E 'Tests run:.*(Failures|Errors)' "$STACK_LOG_DIR/maven.log" | sed 's/\x1b\[[0-9;]*m//g' | tail -12
 log "Reports: $REPORT_DIR"
 exit "$result"
