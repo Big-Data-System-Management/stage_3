@@ -29,7 +29,7 @@ public class CheckCluster {
                 long sent = System.currentTimeMillis();
                 NodeInfo info = agents.info(node);
                 long received = System.currentTimeMillis();
-                long offset = info.clockMs() - (sent + received) / 2;
+                long offset = info.clockMs() - received;
                 checks.add(new Check("Agent", true, info.name() + " on " + info.operatingSystem()));
                 checks.add(new Check("Clock offset", Math.abs(offset) <= MAX_CLOCK_OFFSET_MS, offset + " ms from the coordinator"));
                 checks.add(new Check("Address in plan", info.address().isEmpty() || info.address().equals(node.address()),
