@@ -1,0 +1,96 @@
+name: Automation
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - "devops/automation/**"
+      - ".github/workflows/automation.yml"
+  pull_request:
+    branches: [develop]
+    paths:
+      - "devops/automation/**"
+      - ".github/workflows/automation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MODULES: java.base,java.compiler,java.net.http,java.sql,jdk.httpserver
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            system: windows
+          - os: ubuntu-latest
+            system: linux
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: devops/automation
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+          cache-dependency-path: devops/automation/pom.xml
+
+      - name: Build and test
+        run: mvn -B package
+
+      - name: Build the app image
+        run: |
+          mkdir -p target/app-input
+          cp target/automation.jar target/app-input/
+          jlink --add-modules "$MODULES" --strip-debug --no-header-files --no-man-pages --output target/runtime
+          extra=()
+          if [ "${{ matrix.system }}" = windows ]; then extra=(--win-console); fi
+          jpackage --type app-image --name automation --input target/app-input --main-jar automation.jar \
+            --main-class bdsm.automation.App --runtime-image target/runtime --dest target/distribution "${extra[@]}"
+
+      - name: Pack it for Windows
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: Compress-Archive -Path target/distribution/automation -DestinationPath target/automation-windows.zip
+
+      - name: Pack it for Linux
+        if: matrix.system == 'linux'
+        run: tar -czf target/automation-linux.tar.gz -C target/distribution automation
+
+      - name: Check that it starts
+        if: matrix.system == 'linux'
+        run: target/distribution/automation/bin/automation 2>&1 | grep -q "Usage"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: automation-${{ matrix.system }}
+          path: devops/automation/target/automation-${{ matrix.system }}.*
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Publish the automation-latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete automation-latest --cleanup-tag --yes || true
+          gh release create automation-latest packages/* --prerelease --target "$GITHUB_SHA" \
+            --title "Automation (develop)" --notes "Built from $GITHUB_SHA. Unzip and run automation (Windows) or automation/bin/automation (Linux); Java is included."
