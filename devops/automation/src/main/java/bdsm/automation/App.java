@@ -215,7 +215,6 @@ public final class App {
         RequestBooks books = new RequestBooks(agents(plan), new ActiveMqRest(), new HttpClusterProbe(), results(options), App::log);
         boolean ok = books.execute(plan, runId, number(options, "count", 0), workers(plan, options),
                 Duration.ofMinutes(number(options, "stall-min", 3)));
-        log(ok ? "Every instance has every book" : "Some instances did not get every book");
         return ok ? 0 : 1;
     }
 

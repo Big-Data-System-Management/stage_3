@@ -72,7 +72,42 @@ On the coordinator:
 
 A port that `check` reports closed from another PC is usually the Windows firewall. The agent listens on port 7900, which also has to be reachable from the coordinator.
 
-The benchmark operations (loading books, recording runs, the load from the client PCs, failures, the integrity check and collecting results and logs into the `results` bucket) are being added to the app with the same ports.
+### Benchmarks
+
+Every command takes `--plan FILE` and saves its files in `results/<run id>` on the coordinator (`--results DIR` to change it).
+
+| Command | What it does |
+|---|---|
+| `automation books --plan lab.properties --run-id ID [--count N] [--workers N] [--stall-min 3]` | Requests the first N books of `stage3-books` and waits until the datalake and the search instance of every active worker have them all, or until the counts stop changing for `--stall-min` minutes. It fails at once if an instance does not report its count. Saves the counts every 2 s and a summary. The counts include the books that were already there, so start from a fresh `deploy` |
+| `automation load --plan lab.properties --run-id ID [--users 8] [--warmup 10] [--duration 60] [--workers N] [--chaos SPEC] [--notes TEXT]` | Every client PC starts the load against the gateway at the same moment, with `--users` users each that send the next query when the previous one answers. Saves the settings of the run, every request, the CPU of each client, `summary.csv` and `timeline.csv` (one line per second) |
+| `automation integrity --plan lab.properties --run-id ID [--count N] [--workers N]` | Checks that the search instance of every worker has every book and gives the same totals for the same queries |
+| `automation collect-logs --plan lab.properties --label NAME` | Saves the whole log of every container of every PC, and the Consul catalog, in `results/logs-NAME` |
+| `automation suite --plan lab.properties --steps FILE [--keep-going]` | Runs one command per line of FILE with the same plan, and stops at the first one that fails unless `--keep-going` |
+
+`--workers N` and `--design` tell the command what the last `deploy` started, so give the same values to every command after it; the run records them.
+
+`--chaos` stops containers during the load: `NODE:containers:kill|stop|pause:DOWN_SECONDS@AT_SECOND`, several separated by `;`. `PC4:ingestion+indexing+search:kill:30@20` kills the three containers of PC4 20 s after the warm-up and starts them again 30 s later. The agent of that PC records when they went down, when they started and when they answered healthy again.
+
+`plans/benchmark.example.txt` is a suite for the central design: books, scaling with 4, 3 and 2 workers, two failures with an integrity check after each one, and the logs.
+
+The charts and tables come from the results folder:
+
+```powershell
+pip install -r benchmark/requirements.txt
+python benchmark/cluster_plots.py results
+```
+
+They go to `results/plots`:
+
+| File | Content |
+|---|---|
+| `chaos-ID.png` | Successful requests per second and their p95 in a run with `--chaos`, with the seconds with errors shaded and the chaos events |
+| `scaling.png` | Highest successful throughput and its p95 against the number of workers, per design |
+| `saturation-DESIGN.png` | Successful throughput and p95 against the number of users, per number of workers |
+| `books-ID.png`, `books-scaling.png` | Books in the datalake and in each index over time, and books per second against the number of workers |
+| `load-runs.csv`, `chaos-steps.csv`, `books-runs.csv` | The numbers behind the charts |
+
+A failure is measured in seconds with errors, not in number of errors: while a service is down its users get fast errors and send many more requests than when it works.
 
 ## Simulated cluster on one PC
 

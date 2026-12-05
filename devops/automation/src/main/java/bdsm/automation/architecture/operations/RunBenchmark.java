@@ -73,7 +73,7 @@ public class RunBenchmark {
                 ChaosStep step = run.chaos().get(i);
                 Node node = chaosNodes.get(i);
                 ChaosOrder order = new ChaosOrder(runId, node.name(), step.containers(), step.action(), step.downSeconds(),
-                        LEAD_MS + step.atSecond() * 1000L, ChaosPlans.checkUrls(step.containers(), plan.settings().searchCheckPath()),
+                        LEAD_MS + (run.warmupSeconds() + step.atSecond()) * 1000L, ChaosPlans.checkUrls(step.containers(), plan.settings().searchCheckPath()),
                         CHECK_TIMEOUT_S);
                 chaos.add(executor.submit(() -> agents.chaos(node, order)));
             }
