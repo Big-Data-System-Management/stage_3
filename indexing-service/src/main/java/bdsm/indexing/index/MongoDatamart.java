@@ -1,6 +1,7 @@
 package bdsm.indexing.index;
 
 import bdsm.common.model.BookMetadata;
+import bdsm.common.readiness.ReadinessCheck;
 import bdsm.indexing.application.IndexStats;
 import bdsm.indexing.application.IndexStatus;
 import bdsm.indexing.application.IndexWriter;
@@ -18,6 +19,7 @@ import com.mongodb.client.model.UpdateOptions;
 import com.mongodb.client.model.Updates;
 import org.bson.Document;
 
+import java.time.Duration;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
@@ -90,6 +92,10 @@ public class MongoDatamart implements IndexWriter, IndexStatus, AutoCloseable {
         Document latest = books.find(eq("status", PUBLISHED)).sort(Sorts.descending("indexed_at")).first();
         String lastUpdate = latest == null ? null : latest.getDate("indexed_at").toInstant().toString();
         return new IndexStats(booksIndexed, lastUpdate, dataBytes(index) / BYTES_PER_MB);
+    }
+
+    public ReadinessCheck readinessCheck(Duration timeout) {
+        return new MongoWriteReadinessCheck(database, timeout);
     }
 
     @Override

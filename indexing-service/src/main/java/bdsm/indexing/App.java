@@ -12,6 +12,7 @@ import bdsm.common.http.ApiError;
 import bdsm.common.http.ServiceApp;
 import bdsm.common.readiness.BrokerReadinessCheck;
 import bdsm.common.readiness.DatalakeReadinessCheck;
+import bdsm.common.readiness.ReadinessCheck;
 import bdsm.common.text.Tokenizer;
 import bdsm.indexing.api.IndexingController;
 import bdsm.indexing.application.IndexBook;
@@ -24,11 +25,14 @@ import bdsm.indexing.index.EventIndexWriter;
 import bdsm.indexing.index.MongoDatamart;
 import io.javalin.Javalin;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
 public class App {
+
+    private static final Duration MONGO_CHECK_TIMEOUT = Duration.ofMillis(1500);
 
     public static void main(String[] args) throws Exception {
         int port = Config.getInt("INDEXING_PORT", 7002);
@@ -41,13 +45,15 @@ public class App {
 
         EventBus events = EventBus.fromConfig();
         List<AutoCloseable> resources = new ArrayList<>(List.of(events));
-        Javalin app = ServiceApp.create("indexing-service", threads,
+        List<ReadinessCheck> checks = new ArrayList<>(
                 List.of(new BrokerReadinessCheck(events::isConnected), new DatalakeReadinessCheck(books)));
-        Function<Publisher, IndexWriter> writers = switch (backend) {
-            case "mongo" -> mongoWriters(app, resources);
-            case "memory" -> eventWriters(app);
+        MongoDatamart datamart = switch (backend) {
+            case "mongo" -> openDatamart(resources, checks);
+            case "memory" -> null;
             default -> throw new IllegalArgumentException("INDEX_BACKEND must be mongo or memory, got: " + backend);
         };
+        Javalin app = ServiceApp.create("indexing-service", threads, checks);
+        Function<Publisher, IndexWriter> writers = datamart == null ? eventWriters(app) : mongoWriters(app, datamart);
 
         IndexingHandlers handlers = new IndexingHandlers(indexBook, rebuildIndex, writers);
         events.subscribe(BookDownloaded.class, "indexing", workers, handlers::onBookDownloaded);
@@ -63,11 +69,16 @@ public class App {
         app.start(port);
     }
 
-    private static Function<Publisher, IndexWriter> mongoWriters(Javalin app, List<AutoCloseable> resources) {
+    private static MongoDatamart openDatamart(List<AutoCloseable> resources, List<ReadinessCheck> checks) {
         MongoDatamart datamart = new MongoDatamart(
                 Config.get("MONGO_URI", "mongodb://localhost:27017"),
                 Config.get("MONGO_DATABASE", "search_engine"));
         resources.add(datamart);
+        checks.add(datamart.readinessCheck(MONGO_CHECK_TIMEOUT));
+        return datamart;
+    }
+
+    private static Function<Publisher, IndexWriter> mongoWriters(Javalin app, MongoDatamart datamart) {
         new IndexingController(datamart).register(app);
         return publisher -> datamart;
     }
