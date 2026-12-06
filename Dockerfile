@@ -12,7 +12,7 @@ COPY --from=build /src/services/indexing-service/target/indexing-service-1.0.0.j
 COPY --from=build /src/services/search-service/target/search-service-1.0.0.jar search.jar
 COPY --from=build /src/services/feeder/target/feeder-1.0.0.jar feeder.jar
 COPY --from=build /src/services/integration/target/integration-1.0.0.jar loadgen.jar
-COPY benchmark/queries.txt queries.txt
+COPY devops/benchmark/queries.txt queries.txt
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 ENV JAVA_OPTS="-Xmx2g"

@@ -83,18 +83,17 @@ stage_3/
 │   └── integration/         Validation tests (*IT) and load tools (load generator, pipeline probe)
 ├── api/                     Contracts: OpenAPI per service, AsyncAPI for the events
 │   └── requests/            Runnable HTTP requests for every endpoint
-├── deploy/                  Per-node compose files for both designs, gateway, broker and lab scripts
+├── devops/                  Automation app, cluster plans, per-node compose files, gateway, broker and books images
+│   └── benchmark/
+│       ├── run.sh           Runs the JMH benchmarks: dataset, micro, smoke, drop-db
+│       ├── books.csv        The 2020 benchmark books and their role
+│       ├── queries.txt      Queries of the search load
+│       ├── *.py             Book download, JMH to CSV, run information, task matrix, plots
+│       ├── cache/           (generated) downloaded books
+│       ├── results/         (generated) CSV results per run
+│       ├── plots/           (generated) PNG plots per run
+│       └── logs/            (generated) logs of the benchmarks
 ├── docker/                  Broker configuration and the worker entrypoint
-├── scripts/                 start.sh, stop.sh, validate.sh
-├── benchmark/
-│   ├── run.sh               Runs the benchmarks: dataset, micro, integration, smoke, drop-db
-│   ├── books.csv            The 2020 benchmark books and their role
-│   ├── queries.txt          Queries of the search load
-│   ├── *.py                 Book download, JMH to CSV, run information, resource sampling, task matrix, plots
-│   ├── cache/               (generated) downloaded books
-│   ├── results/             (generated) CSV results per run
-│   ├── plots/               (generated) PNG plots per run
-│   └── logs/                (generated) logs of the services, validation and benchmarks
 └── sample_dataset/          27 Gutenberg books to run everything offline
 ```
 
@@ -112,7 +111,7 @@ bdsm.<service>/
     └── adapters/            One package per technology: http, broker, mongo, datalake, filesystem...
 ```
 
-The `architecture` packages never import from `infrastructure`: adapters implement the ports, and `App` is the only place that knows both. `common` follows the same split for the code the services share. The JMH benchmarks are in `src/test/java/.../benchmark` of each module. Folders marked as *generated* are git-ignored, as are `datalake/`, `benchmark/run/` and `benchmark/tmp/`.
+The `architecture` packages never import from `infrastructure`: adapters implement the ports, and `App` is the only place that knows both. `common` follows the same split for the code the services share. The JMH benchmarks are in `src/test/java/.../benchmark` of each module. Folders marked as *generated* are git-ignored, as is `datalake/`.
 
 ---
 
@@ -218,7 +217,7 @@ Runnable requests for every endpoint are in [`api/requests/`](api/requests).
 | ActiveMQ Classic | Events, on `localhost:61616` | 6.2.0 |
 | Docker Desktop | Optional way to start MongoDB and ActiveMQ | Docker Engine 29.9 |
 | Bash | Scripts (Git Bash on Windows) | - |
-| Python | Benchmarks and plots only | 3.12, with `python -m pip install -r benchmark/requirements.txt` |
+| Python | Benchmarks and plots only | 3.12, with `python -m pip install -r devops/benchmark/requirements.txt` |
 | Internet | Downloading books, unless `BOOK_SOURCE` points to a folder | - |
 
 In Stage 2, everything was tested and measured on Windows 11. The scripts also have the Linux commands, but Linux has not been tested.
@@ -279,14 +278,9 @@ Each module produces an executable jar in `services/<module>/target/<module>-1.0
 
 ## Run
 
-### With the scripts
+### On the cluster
 
-```bash
-bash scripts/start.sh
-bash scripts/stop.sh
-```
-
-`start.sh` starts MongoDB and ActiveMQ with Docker when Docker is available, or uses the ones already running. Then it starts every service and waits for its `/status`. Logs go to `benchmark/logs/stack/`. One service can be started or stopped alone, for example `bash scripts/start.sh indexing`.
+The `automation` app deploys either design on the lab PCs, or on one PC, from a plan file. See [`devops/README.md`](devops/README.md).
 
 ### By hand
 
@@ -353,37 +347,13 @@ There are two ways to process more events in parallel:
 - More workers in one process: `INDEXING_WORKERS=4` runs 4 consumers of the indexing queue.
 - More replicas: extra processes of the same service. Replicas share the queue, so each event is processed by only one of them. With `QUEUE_PREFETCH=1` they share the work evenly.
 
-With the scripts, replicas get ports in steps of 10 (7002, 7012, 7022 for indexing):
-
-```bash
-INDEXING_REPLICAS=2 SEARCH_REPLICAS=2 bash scripts/start.sh
-```
-
 By hand, start another process with a different port, for example `java -DINDEXING_PORT=7012 -jar services/indexing-service/target/indexing-service-1.0.0.jar`. Search has no load balancer: each replica answers on its own port.
-
-### Scripts
-
-| Setting | Default | Purpose |
-|---|---|---|
-| `INGESTION_REPLICAS` / `INDEXING_REPLICAS` / `SEARCH_REPLICAS` | 1 | replicas of each service |
-| `PORT_STEP` | 10 | port step between replicas |
-| `SERVICE_XMX` | 2G | `-Xmx` of each service |
-| `START_TIMEOUT_S` | 60 | maximum wait for each service |
-| `INFRA` | automatic | `docker`, or `external` to use a MongoDB and ActiveMQ already running |
-| `KEEP_INFRA` | false | `true` so that `stop.sh` does not stop Docker |
-| `MONGO_HOST_PORT` / `BROKER_HOST_PORT` | `localhost:27017` / `localhost:61616` | where to check that they are up |
-| `STACK_RUN_DIR` / `STACK_LOG_DIR` | `benchmark/run` / `benchmark/logs/stack` | PID files and logs |
-| `MVN` | `mvn` | Maven command, for example the one bundled with IntelliJ |
 
 ---
 
 ## Validation
 
-```bash
-bash scripts/validate.sh
-```
-
-It builds the services, starts everything with its own database (`validation`) and datalake, runs the 49 validation tests against the running services and stops everything. It reads books from `sample_dataset`, so it needs no network access. It takes about 6 minutes, most of it waiting for the broker retries. To run one class only: `bash scripts/validate.sh SearchApiIT`. Reports go to `benchmark/logs/validation/`.
+The validation tests run against the containers of one PC deployed with `automation`, reading books from `sample_dataset`, so they need no network access. They take about 6 minutes, most of it waiting for the broker retries. To run one class only, add `-Dtest=SearchApiIT`.
 
 Expected result: 49 tests, 0 failures.
 
@@ -398,29 +368,30 @@ Expected result: 49 tests, 0 failures.
 | `RedeliveryIT` | 1 | A failing event with the broker redelivery plugin | Tried 6 times (1 + 5 redeliveries) before `ActiveMQ.DLQ` |
 | `ReplicasIT` | 1 | Two indexing replicas with 12 books | Each `BookIndexed` arrives once and both replicas work |
 
-These tests do not run in `mvn clean package`: the `integration` module only exists with the `-Pintegration` profile.
+These tests do not run in `mvn clean package`: the `integration` module only exists with the `-Pintegration` profile. How to deploy that PC and run them is explained in [`devops/README.md`](devops/README.md).
 
 ---
 
 ## Benchmarks
 
-The book list is fixed in `benchmark/books.csv` (2020 books). Download them once into `benchmark/cache/`; it takes about 3 hours and can be stopped and resumed:
+The cluster benchmarks (books, load, node failures and integrity) run with `automation`, as explained in [`devops/README.md`](devops/README.md#benchmarks). This section covers the JMH micro-benchmarks of one PC.
+
+The book list is fixed in `devops/benchmark/books.csv` (2020 books). Download them once into `devops/benchmark/cache/`; it takes about 3 hours and can be stopped and resumed:
 
 ```bash
-bash benchmark/run.sh dataset
+bash devops/benchmark/run.sh dataset
 ```
 
 Then, with MongoDB and ActiveMQ running:
 
 | Command | What it does | Time on the measurement PC |
 |---|---|---|
-| `bash benchmark/run.sh micro` | Every JMH benchmark with 5 warm-up and 10 measurement iterations | 1 h 30 min |
-| `bash benchmark/run.sh integration` | Pipeline and search load experiments with the services running | 1 h |
-| `bash benchmark/run.sh smoke` | Every JMH benchmark once, only to check that it works; its numbers are not valid | 3 min |
-| `bash benchmark/run.sh drop-db` | Drops the `bench_*` databases left by an interrupted run | - |
-| `python benchmark/plot.py --run <folder>` | Draws the plots of one results folder | - |
+| `bash devops/benchmark/run.sh micro` | Every JMH benchmark with 5 warm-up and 10 measurement iterations | 1 h 30 min |
+| `bash devops/benchmark/run.sh smoke` | Every JMH benchmark once, only to check that it works; its numbers are not valid | 3 min |
+| `bash devops/benchmark/run.sh drop-db` | Drops the `bench_*` databases left by an interrupted run | - |
+| `python devops/benchmark/plot.py --run <folder>` | Draws the JMH plots of one results folder | - |
 
-Each run writes to `benchmark/results/<date>-<kind>/`: one CSV per experiment, the raw JMH JSON in `raw/` and `run.json` with the hardware, versions, commit and settings. Plots go to `benchmark/plots/<folder>/`. Rows with `valid=false` mean that the run gave wrong results. `BENCH_ONLY` runs only the experiments that match a regular expression, for example `BENCH_ONLY='^index-growth$' bash benchmark/run.sh micro`. Keep the PC free while measuring.
+Each run writes to `devops/benchmark/results/<date>-<kind>/`: one CSV per experiment, the raw JMH JSON in `raw/` and `run.json` with the hardware, versions, commit and settings. Plots go to `devops/benchmark/plots/<folder>/`. Rows with `valid=false` mean that the run gave wrong results. `BENCH_ONLY` runs only the experiments that match a regular expression, for example `BENCH_ONLY='^index-growth$' bash devops/benchmark/run.sh micro`. Keep the PC free while measuring.
 
 | Setting | Default | Purpose |
 |---|---|---|
@@ -430,13 +401,7 @@ Each run writes to `benchmark/results/<date>-<kind>/`: one CSV per experiment, t
 | `BENCH_THREADS` / `BENCH_THREADS_INDEX` | 1,2,4,8 / 1000 | indexing threads, and the index size used to compare them |
 | `BENCH_REBUILD` | false | `true` rebuilds the benchmark jars |
 | `BENCH_KEEP_DB` | false | `true` keeps the `bench_*` databases |
-| `BENCH_REPEATS` | 3 | repetitions of each integration experiment |
-| `BENCH_PIPELINE_BOOKS` | 200 | books per pipeline run |
-| `BENCH_PIPELINE_WORKERS` / `BENCH_PIPELINE_REPLICAS` / `BENCH_PIPELINE_PREFETCH` | 2 4 8 / 2 4 / 1000 | values compared with the baseline of 1 worker, 1 replica and prefetch 1 |
-| `BENCH_SEARCH_INDEX` | 1000 | index size for the search load |
-| `BENCH_USERS` / `BENCH_SATURATION_USERS` | 1 10 50 / 50 | concurrent users |
-| `BENCH_SEARCH_THREADS` / `BENCH_SEARCH_REPLICAS` | 8 64 / 2 | values compared with the baseline of 32 threads and 1 replica |
-| `BENCH_LOAD_SECONDS` / `BENCH_LOAD_WARMUP` | 60 / 15 | duration of each load |
+| `MONGO_HOST_PORT` / `BROKER_HOST_PORT` | `localhost:27017` / `localhost:61616` | where the MongoDB and broker benchmarks look for them |
 | `PYTHON` / `MVN` | `python` / `mvn` | commands to use |
 
 ### Tasks per node
@@ -458,14 +423,14 @@ node=pc3 instance=pc3-indexing-1 role=indexing task=index book=11 result=ok ms=1
 
 Search writes no line per query, because that would change the measures; which instance answered each search comes from the `X-Node` header in the load client.
 
-`benchmark/task_matrix.py` needs only Python 3. It reads log files or folders, finds the task lines anywhere in each line, so the prefix of `docker compose logs` does not matter, and prints the matrix of `ok` tasks per node and task as a Markdown table:
+`devops/benchmark/task_matrix.py` needs only Python 3. It reads log files or folders, finds the task lines anywhere in each line, so the prefix of `docker compose logs` does not matter, and prints the matrix of `ok` tasks per node and task as a Markdown table:
 
 ```bash
-python benchmark/task_matrix.py logs/pc1-20261202-1012.log logs/pc2-20261202-1013.log
-python benchmark/task_matrix.py logs/ --by-instance
+python devops/benchmark/task_matrix.py logs/pc1-20261202-1012.log logs/pc2-20261202-1013.log
+python devops/benchmark/task_matrix.py logs/ --by-instance
 ```
 
-It writes `tasks_by_node.csv`, with the count of each result, the total and the mean `ms` per node and task, and `matrix_by_node.csv` to `benchmark/results/task-matrix/` (`--out-dir` changes it). `--by-instance` groups by instance instead, in `*_by_instance.csv`.
+It writes `tasks_by_node.csv`, with the count of each result, the total and the mean `ms` per node and task, and `matrix_by_node.csv` to `devops/benchmark/results/task-matrix/` (`--out-dir` changes it). `--by-instance` groups by instance instead, in `*_by_instance.csv`.
 
 ---
 

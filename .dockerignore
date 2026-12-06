@@ -2,10 +2,10 @@
 .idea
 **/target
 datalake
-benchmark/cache
-benchmark/results
-benchmark/logs
-benchmark/plots
-benchmark/run
-benchmark/tmp
+devops/benchmark/cache
+devops/benchmark/results
+devops/benchmark/logs
+devops/benchmark/plots
+devops/benchmark/run
+devops/benchmark/tmp
 **/__pycache__

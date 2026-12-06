@@ -18,11 +18,11 @@ jobs:
       matrix:
         include:
           - name: stage3-gateway
-            context: deploy/gateway
-            file: deploy/gateway/Dockerfile
+            context: devops/gateway
+            file: devops/gateway/Dockerfile
           - name: stage3-broker
             context: .
-            file: deploy/broker/Dockerfile
+            file: devops/broker/Dockerfile
     steps:
       - uses: actions/checkout@v5
 

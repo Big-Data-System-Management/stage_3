@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,7 +29,7 @@ class ReplicasIT {
     @BeforeAll
     static void startTwoIndexingReplicas() throws Exception {
         Stack.stop("indexing");
-        Stack.start("indexing", Map.of("INDEXING_REPLICAS", "2"));
+        Stack.start("indexing", 2);
     }
 
     @AfterAll
