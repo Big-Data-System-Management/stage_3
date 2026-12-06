@@ -8,6 +8,7 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib import font_manager
 
 BENCHMARK_DIR = Path(__file__).resolve().parent
 RESULTS_DIR = BENCHMARK_DIR / "results"
@@ -20,6 +21,8 @@ MUTED_INK = "#898781"
 GRID = "#e1e0d9"
 BASELINE = "#c3c2b7"
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
+INSTALLED_FONTS = {font.name for font in font_manager.fontManager.ttflist}
+FONTS = [name for name in ("Segoe UI", "DejaVu Sans") if name in INSTALLED_FONTS] or ["sans-serif"]
 
 plt.rcParams.update({
     "figure.facecolor": SURFACE,
@@ -43,7 +46,7 @@ plt.rcParams.update({
     "text.color": PRIMARY_INK,
     "legend.frameon": False,
     "legend.labelcolor": SECONDARY_INK,
-    "font.family": ["Segoe UI", "DejaVu Sans"],
+    "font.family": FONTS,
     "font.size": 10,
     "savefig.dpi": 200,
     "savefig.bbox": "tight",
