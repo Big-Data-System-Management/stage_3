@@ -22,6 +22,7 @@ env:
 jobs:
   package:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -66,8 +67,12 @@ jobs:
         run: tar -czf target/automation-linux.tar.gz -C target/distribution automation
 
       - name: Check that it starts
-        if: matrix.system == 'linux'
-        run: target/distribution/automation/bin/automation 2>&1 | grep -q "Usage"
+        run: |
+          launcher=target/distribution/automation/bin/automation
+          if [ "${{ matrix.system }}" = windows ]; then launcher=target/distribution/automation/automation.exe; fi
+          output=$("$launcher" 2>&1 || true)
+          echo "$output"
+          grep -q "Usage" <<< "$output"
 
       - uses: actions/upload-artifact@v7
         with:
