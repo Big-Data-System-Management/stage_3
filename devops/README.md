@@ -37,7 +37,7 @@ With a JDK, `mvn -f devops/automation/pom.xml package` builds `devops/automation
 
 ### The plan
 
-A plan file lists the PCs and their role. `plans/lab.example.properties` is the plan of the lab with 7 PCs and `plans/local.example.properties` runs everything on one PC. Copy one, set the addresses and change the token.
+A plan file lists the PCs and their role. `plans/lab.example.properties` is the plan of the lab with 7 PCs, `plans/three-pcs.example.properties` a smaller cluster with a gateway that also runs the load and two workers, and `plans/local.example.properties` runs everything on one PC. The `-replicated` variants of the first two use the replicated design, with no MongoDB and `search.check.path=/ready`, so that Consul only sends searches to an instance with its whole index. Copy one, set the addresses and change the token.
 
 ```
 design=central
@@ -88,7 +88,7 @@ Every command takes `--plan FILE` and saves its files in `results/<run id>` on t
 
 `--chaos` stops containers during the load: `NODE:containers:kill|stop|pause:DOWN_SECONDS@AT_SECOND`, several separated by `;`. `PC4:ingestion+indexing+search:kill:30@20` kills the three containers of PC4 20 s after the warm-up and starts them again 30 s later. The agent of that PC records when they went down, when they started and when they answered healthy again.
 
-`plans/benchmark.example.txt` is a suite for the central design: books, scaling with 4, 3 and 2 workers, two failures with an integrity check after each one, and the logs.
+`plans/benchmark.example.txt` is a suite for the central design: books, scaling with 4, 3 and 2 workers, two failures with an integrity check after each one, and the logs. `plans/benchmark-replicated.example.txt` does the same with the replicated design. `plans/benchmark-three-pcs.example.txt` and its `-replicated` variant are the short version for the plans of three PCs: 200 books, 2 and 1 workers and one failure of PC3.
 
 The charts and tables come from the results folder:
 
