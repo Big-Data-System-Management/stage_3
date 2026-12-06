@@ -31,11 +31,11 @@ MVN="${MVN:-mvn}"
 MONGO_HOST_PORT="${MONGO_HOST_PORT:-localhost:27017}"
 BROKER_HOST_PORT="${BROKER_HOST_PORT:-localhost:61616}"
 
-COMMON_JAR="common/target/common-1.0.0-benchmarks.jar"
-INGESTION_JAR="ingestion-service/target/ingestion-service-1.0.0-benchmarks.jar"
-INDEXING_JAR="indexing-service/target/indexing-service-1.0.0-benchmarks.jar"
-SEARCH_JAR="search-service/target/search-service-1.0.0-benchmarks.jar"
-INTEGRATION_JAR="integration/target/integration-1.0.0.jar"
+COMMON_JAR="services/common/target/common-1.0.0-benchmarks.jar"
+INGESTION_JAR="services/ingestion-service/target/ingestion-service-1.0.0-benchmarks.jar"
+INDEXING_JAR="services/indexing-service/target/indexing-service-1.0.0-benchmarks.jar"
+SEARCH_JAR="services/search-service/target/search-service-1.0.0-benchmarks.jar"
+INTEGRATION_JAR="services/integration/target/integration-1.0.0.jar"
 
 log() {
     printf '[benchmark] %s\n' "$*"
