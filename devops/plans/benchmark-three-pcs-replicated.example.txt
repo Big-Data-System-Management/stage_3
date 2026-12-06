@@ -1,0 +1,10 @@
+deploy --design replicated --workers 2
+books --design replicated --workers 2 --run-id replicated-books --count 200
+integrity --design replicated --workers 2 --run-id replicated-integrity
+load --design replicated --workers 2 --run-id replicated-w2 --duration 60
+deploy --design replicated --workers 1
+load --design replicated --workers 1 --run-id replicated-w1 --duration 60
+deploy --design replicated --workers 2
+load --design replicated --workers 2 --run-id replicated-chaos-pc3 --duration 90 --chaos "PC3:ingestion+indexing+search:kill:30@20"
+integrity --design replicated --workers 2 --run-id replicated-integrity-pc3
+collect-logs --design replicated --label replicated
