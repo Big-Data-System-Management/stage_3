@@ -72,21 +72,24 @@ Sections still to be added: how to deploy each design on the cluster machines, t
 ```
 stage_3/
 ├── pom.xml                  Parent Maven project (Java 17) with the benchmark and integration profiles
+├── Dockerfile               Worker image: every service, the feeder and the load generator, selected with ROLE
 ├── docker-compose.yml       MongoDB 8.3.17 and ActiveMQ 6.2.0
-├── common/                  Shared code: config, datalake, events and broker client, HTTP, JSON, model, tokenizer
-├── feeder/                  Command-line tool that publishes BookRequested and IndexRebuildRequested
-├── ingestion-service/       api, events, source (Gutenberg download and split)
-├── indexing-service/        api, events, index (MongoDB datamart), metadata (header parser)
-├── search-service/          api, query, repository (MongoDB reads)
-├── integration/             Validation tests (*IT) and load tools (load generator, pipeline probe)
+├── services/
+│   ├── common/              Shared library: events, datalake, broker client, HTTP server, readiness, tokenizer
+│   ├── ingestion-service/   Downloads books from Project Gutenberg and stores them in the datalake
+│   ├── indexing-service/    Builds the inverted index in MongoDB or sends it to the search replicas
+│   ├── search-service/      Answers queries from MongoDB or from its own in-memory replica
+│   ├── feeder/              Command-line tool that publishes BookRequested and IndexRebuildRequested
+│   └── integration/         Validation tests (*IT) and load tools (load generator, pipeline probe)
 ├── api/                     Contracts: OpenAPI per service, AsyncAPI for the events
 │   └── requests/            Runnable HTTP requests for every endpoint
-├── scripts/                 start.sh, stop.sh, validate.sh
+├── devops/                  Automation app, cluster plans, per-node compose files, gateway, broker and books images
+├── docker/                  Broker configuration and the worker entrypoint
 ├── benchmark/
 │   ├── run.sh               Runs the benchmarks: dataset, micro, integration, smoke, drop-db
 │   ├── books.csv            The 2020 benchmark books and their role
 │   ├── queries.txt          Queries of the search load
-│   ├── *.py                 Book download, JMH to CSV, run information, resource sampling, plots
+│   ├── *.py                 Book download, JMH to CSV, run information, resource sampling, task matrix, plots
 │   ├── cache/               (generated) downloaded books
 │   ├── results/             (generated) CSV results per run
 │   ├── plots/               (generated) PNG plots per run
@@ -94,7 +97,21 @@ stage_3/
 └── sample_dataset/          27 Gutenberg books to run everything offline
 ```
 
-Each service has an `App` class that wires it, an `api` package with its HTTP routes and, except search, an `events` package with its event handlers. The JMH benchmarks are in `src/test/java/.../benchmark` of each module. Folders marked as *generated* are git-ignored, as are `datalake/`, `benchmark/run/` and `benchmark/tmp/`.
+Every service follows a hexagonal architecture, with the same packages under `bdsm.<service>`:
+
+```
+bdsm.<service>/
+├── App                      Wires the adapters to the operations and starts the service
+├── architecture/            The inside of the hexagon, without any framework or infrastructure
+│   ├── model/               Records the service works with
+│   ├── ports/               Interfaces the inside needs from the outside (datalake, index, repository...)
+│   ├── domain/              Business rules (Gutenberg splitting, metadata parsing, tokenizer, index replica)
+│   └── operations/          Use cases (ingest a book, index a book, rebuild, resync, search)
+└── infrastructure/
+    └── adapters/            One package per technology: http, broker, mongo, datalake, filesystem...
+```
+
+The `architecture` packages never import from `infrastructure`: adapters implement the ports, and `App` is the only place that knows both. `common` follows the same split for the code the services share. The JMH benchmarks are in `src/test/java/.../benchmark` of each module. Folders marked as *generated* are git-ignored, as are `datalake/`, `benchmark/run/` and `benchmark/tmp/`.
 
 ---
 
@@ -255,7 +272,7 @@ Do not run Docker and a manual installation at the same time: they use the same 
 mvn clean package
 ```
 
-Each module produces an executable jar in `<module>/target/<module>-1.0.0.jar`. The unit tests run during the build; the MongoDB tests skip themselves when no MongoDB is running.
+Each module produces an executable jar in `services/<module>/target/<module>-1.0.0.jar`. The unit tests run during the build; the MongoDB tests skip themselves when no MongoDB is running.
 
 ---
 
@@ -275,9 +292,9 @@ bash scripts/stop.sh
 Start MongoDB and ActiveMQ, then each service in its own terminal:
 
 ```bash
-java -jar ingestion-service/target/ingestion-service-1.0.0.jar
-java -jar indexing-service/target/indexing-service-1.0.0.jar
-java -jar search-service/target/search-service-1.0.0.jar
+java -jar services/ingestion-service/target/ingestion-service-1.0.0.jar
+java -jar services/indexing-service/target/indexing-service-1.0.0.jar
+java -jar services/search-service/target/search-service-1.0.0.jar
 ```
 
 ### Request books
@@ -285,8 +302,8 @@ java -jar search-service/target/search-service-1.0.0.jar
 Request books 1 to 15, or a full index rebuild from the datalake:
 
 ```bash
-java -jar feeder/target/feeder-1.0.0.jar request 1 15
-java -jar feeder/target/feeder-1.0.0.jar rebuild
+java -jar services/feeder/target/feeder-1.0.0.jar request 1 15
+java -jar services/feeder/target/feeder-1.0.0.jar rebuild
 ```
 
 Then search:
@@ -341,7 +358,7 @@ With the scripts, replicas get ports in steps of 10 (7002, 7012, 7022 for indexi
 INDEXING_REPLICAS=2 SEARCH_REPLICAS=2 bash scripts/start.sh
 ```
 
-By hand, start another process with a different port, for example `java -DINDEXING_PORT=7012 -jar indexing-service/target/indexing-service-1.0.0.jar`. Search has no load balancer: each replica answers on its own port.
+By hand, start another process with a different port, for example `java -DINDEXING_PORT=7012 -jar services/indexing-service/target/indexing-service-1.0.0.jar`. Search has no load balancer: each replica answers on its own port.
 
 ### Scripts
 
