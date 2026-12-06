@@ -310,7 +310,7 @@ def load(run):
 
 def main():
     parser = argparse.ArgumentParser(description="Draw the benchmark charts of one run")
-    parser.add_argument("--run", help="run folder inside benchmark/results; the latest one by default")
+    parser.add_argument("--run", help="run folder inside devops/benchmark/results; the latest one by default")
     parser.add_argument("--include-smoke", action="store_true", help="also accept smoke runs")
     args = parser.parse_args()
     runs = [RESULTS_DIR / args.run] if args.run else available_runs(args.include_smoke)[-1:]

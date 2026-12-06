@@ -93,8 +93,8 @@ Every command takes `--plan FILE` and saves its files in `results/<run id>` on t
 The charts and tables come from the results folder:
 
 ```powershell
-pip install -r benchmark/requirements.txt
-python benchmark/cluster_plots.py results
+pip install -r devops/benchmark/requirements.txt
+python devops/benchmark/cluster_plots.py results
 ```
 
 They go to `results/plots`:

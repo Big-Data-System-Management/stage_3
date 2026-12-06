@@ -60,7 +60,7 @@ def main():
         "git": {
             "commit": run(["git", "rev-parse", "--short", "HEAD"]),
             "branch": run(["git", "rev-parse", "--abbrev-ref", "HEAD"]),
-            "dirty": bool(run(["git", "status", "--porcelain", "--", ":!benchmark/books.csv"])),
+            "dirty": bool(run(["git", "status", "--porcelain", "--", ":!devops/benchmark/books.csv"])),
         },
         "settings": {
             name: value for name, value in sorted(os.environ.items())

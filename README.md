@@ -84,16 +84,16 @@ stage_3/
 ├── api/                     Contracts: OpenAPI per service, AsyncAPI for the events
 │   └── requests/            Runnable HTTP requests for every endpoint
 ├── devops/                  Automation app, cluster plans, per-node compose files, gateway, broker and books images
+│   └── benchmark/
+│       ├── run.sh           Runs the benchmarks: dataset, micro, integration, smoke, drop-db
+│       ├── books.csv        The 2020 benchmark books and their role
+│       ├── queries.txt      Queries of the search load
+│       ├── *.py             Book download, JMH to CSV, run information, resource sampling, task matrix, plots
+│       ├── cache/           (generated) downloaded books
+│       ├── results/         (generated) CSV results per run
+│       ├── plots/           (generated) PNG plots per run
+│       └── logs/            (generated) logs of the services, validation and benchmarks
 ├── docker/                  Broker configuration and the worker entrypoint
-├── benchmark/
-│   ├── run.sh               Runs the benchmarks: dataset, micro, integration, smoke, drop-db
-│   ├── books.csv            The 2020 benchmark books and their role
-│   ├── queries.txt          Queries of the search load
-│   ├── *.py                 Book download, JMH to CSV, run information, resource sampling, task matrix, plots
-│   ├── cache/               (generated) downloaded books
-│   ├── results/             (generated) CSV results per run
-│   ├── plots/               (generated) PNG plots per run
-│   └── logs/                (generated) logs of the services, validation and benchmarks
 └── sample_dataset/          27 Gutenberg books to run everything offline
 ```
 
@@ -111,7 +111,7 @@ bdsm.<service>/
     └── adapters/            One package per technology: http, broker, mongo, datalake, filesystem...
 ```
 
-The `architecture` packages never import from `infrastructure`: adapters implement the ports, and `App` is the only place that knows both. `common` follows the same split for the code the services share. The JMH benchmarks are in `src/test/java/.../benchmark` of each module. Folders marked as *generated* are git-ignored, as are `datalake/`, `benchmark/run/` and `benchmark/tmp/`.
+The `architecture` packages never import from `infrastructure`: adapters implement the ports, and `App` is the only place that knows both. `common` follows the same split for the code the services share. The JMH benchmarks are in `src/test/java/.../benchmark` of each module. Folders marked as *generated* are git-ignored, as are `datalake/`, `devops/benchmark/run/` and `devops/benchmark/tmp/`.
 
 ---
 
@@ -217,7 +217,7 @@ Runnable requests for every endpoint are in [`api/requests/`](api/requests).
 | ActiveMQ Classic | Events, on `localhost:61616` | 6.2.0 |
 | Docker Desktop | Optional way to start MongoDB and ActiveMQ | Docker Engine 29.9 |
 | Bash | Scripts (Git Bash on Windows) | - |
-| Python | Benchmarks and plots only | 3.12, with `python -m pip install -r benchmark/requirements.txt` |
+| Python | Benchmarks and plots only | 3.12, with `python -m pip install -r devops/benchmark/requirements.txt` |
 | Internet | Downloading books, unless `BOOK_SOURCE` points to a folder | - |
 
 In Stage 2, everything was tested and measured on Windows 11. The scripts also have the Linux commands, but Linux has not been tested.
@@ -285,7 +285,7 @@ bash scripts/start.sh
 bash scripts/stop.sh
 ```
 
-`start.sh` starts MongoDB and ActiveMQ with Docker when Docker is available, or uses the ones already running. Then it starts every service and waits for its `/status`. Logs go to `benchmark/logs/stack/`. One service can be started or stopped alone, for example `bash scripts/start.sh indexing`.
+`start.sh` starts MongoDB and ActiveMQ with Docker when Docker is available, or uses the ones already running. Then it starts every service and waits for its `/status`. Logs go to `devops/benchmark/logs/stack/`. One service can be started or stopped alone, for example `bash scripts/start.sh indexing`.
 
 ### By hand
 
@@ -371,7 +371,7 @@ By hand, start another process with a different port, for example `java -DINDEXI
 | `INFRA` | automatic | `docker`, or `external` to use a MongoDB and ActiveMQ already running |
 | `KEEP_INFRA` | false | `true` so that `stop.sh` does not stop Docker |
 | `MONGO_HOST_PORT` / `BROKER_HOST_PORT` | `localhost:27017` / `localhost:61616` | where to check that they are up |
-| `STACK_RUN_DIR` / `STACK_LOG_DIR` | `benchmark/run` / `benchmark/logs/stack` | PID files and logs |
+| `STACK_RUN_DIR` / `STACK_LOG_DIR` | `devops/benchmark/run` / `devops/benchmark/logs/stack` | PID files and logs |
 | `MVN` | `mvn` | Maven command, for example the one bundled with IntelliJ |
 
 ---
@@ -382,7 +382,7 @@ By hand, start another process with a different port, for example `java -DINDEXI
 bash scripts/validate.sh
 ```
 
-It builds the services, starts everything with its own database (`validation`) and datalake, runs the 49 validation tests against the running services and stops everything. It reads books from `sample_dataset`, so it needs no network access. It takes about 6 minutes, most of it waiting for the broker retries. To run one class only: `bash scripts/validate.sh SearchApiIT`. Reports go to `benchmark/logs/validation/`.
+It builds the services, starts everything with its own database (`validation`) and datalake, runs the 49 validation tests against the running services and stops everything. It reads books from `sample_dataset`, so it needs no network access. It takes about 6 minutes, most of it waiting for the broker retries. To run one class only: `bash scripts/validate.sh SearchApiIT`. Reports go to `devops/benchmark/logs/validation/`.
 
 Expected result: 49 tests, 0 failures.
 
@@ -403,23 +403,23 @@ These tests do not run in `mvn clean package`: the `integration` module only exi
 
 ## Benchmarks
 
-The book list is fixed in `benchmark/books.csv` (2020 books). Download them once into `benchmark/cache/`; it takes about 3 hours and can be stopped and resumed:
+The book list is fixed in `devops/benchmark/books.csv` (2020 books). Download them once into `devops/benchmark/cache/`; it takes about 3 hours and can be stopped and resumed:
 
 ```bash
-bash benchmark/run.sh dataset
+bash devops/benchmark/run.sh dataset
 ```
 
 Then, with MongoDB and ActiveMQ running:
 
 | Command | What it does | Time on the measurement PC |
 |---|---|---|
-| `bash benchmark/run.sh micro` | Every JMH benchmark with 5 warm-up and 10 measurement iterations | 1 h 30 min |
-| `bash benchmark/run.sh integration` | Pipeline and search load experiments with the services running | 1 h |
-| `bash benchmark/run.sh smoke` | Every JMH benchmark once, only to check that it works; its numbers are not valid | 3 min |
-| `bash benchmark/run.sh drop-db` | Drops the `bench_*` databases left by an interrupted run | - |
-| `python benchmark/plot.py --run <folder>` | Draws the plots of one results folder | - |
+| `bash devops/benchmark/run.sh micro` | Every JMH benchmark with 5 warm-up and 10 measurement iterations | 1 h 30 min |
+| `bash devops/benchmark/run.sh integration` | Pipeline and search load experiments with the services running | 1 h |
+| `bash devops/benchmark/run.sh smoke` | Every JMH benchmark once, only to check that it works; its numbers are not valid | 3 min |
+| `bash devops/benchmark/run.sh drop-db` | Drops the `bench_*` databases left by an interrupted run | - |
+| `python devops/benchmark/plot.py --run <folder>` | Draws the plots of one results folder | - |
 
-Each run writes to `benchmark/results/<date>-<kind>/`: one CSV per experiment, the raw JMH JSON in `raw/` and `run.json` with the hardware, versions, commit and settings. Plots go to `benchmark/plots/<folder>/`. Rows with `valid=false` mean that the run gave wrong results. `BENCH_ONLY` runs only the experiments that match a regular expression, for example `BENCH_ONLY='^index-growth$' bash benchmark/run.sh micro`. Keep the PC free while measuring.
+Each run writes to `devops/benchmark/results/<date>-<kind>/`: one CSV per experiment, the raw JMH JSON in `raw/` and `run.json` with the hardware, versions, commit and settings. Plots go to `devops/benchmark/plots/<folder>/`. Rows with `valid=false` mean that the run gave wrong results. `BENCH_ONLY` runs only the experiments that match a regular expression, for example `BENCH_ONLY='^index-growth$' bash devops/benchmark/run.sh micro`. Keep the PC free while measuring.
 
 | Setting | Default | Purpose |
 |---|---|---|
@@ -457,14 +457,14 @@ node=pc3 instance=pc3-indexing-1 role=indexing task=index book=11 result=ok ms=1
 
 Search writes no line per query, because that would change the measures; which instance answered each search comes from the `X-Node` header in the load client.
 
-`benchmark/task_matrix.py` needs only Python 3. It reads log files or folders, finds the task lines anywhere in each line, so the prefix of `docker compose logs` does not matter, and prints the matrix of `ok` tasks per node and task as a Markdown table:
+`devops/benchmark/task_matrix.py` needs only Python 3. It reads log files or folders, finds the task lines anywhere in each line, so the prefix of `docker compose logs` does not matter, and prints the matrix of `ok` tasks per node and task as a Markdown table:
 
 ```bash
-python benchmark/task_matrix.py logs/pc1-20261202-1012.log logs/pc2-20261202-1013.log
-python benchmark/task_matrix.py logs/ --by-instance
+python devops/benchmark/task_matrix.py logs/pc1-20261202-1012.log logs/pc2-20261202-1013.log
+python devops/benchmark/task_matrix.py logs/ --by-instance
 ```
 
-It writes `tasks_by_node.csv`, with the count of each result, the total and the mean `ms` per node and task, and `matrix_by_node.csv` to `benchmark/results/task-matrix/` (`--out-dir` changes it). `--by-instance` groups by instance instead, in `*_by_instance.csv`.
+It writes `tasks_by_node.csv`, with the count of each result, the total and the mean `ms` per node and task, and `matrix_by_node.csv` to `devops/benchmark/results/task-matrix/` (`--out-dir` changes it). `--by-instance` groups by instance instead, in `*_by_instance.csv`.
 
 ---
 

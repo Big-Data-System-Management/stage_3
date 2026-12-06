@@ -56,7 +56,7 @@ def docker_stats():
 def main():
     parser = argparse.ArgumentParser(description="Sample CPU and memory per process and for the whole host")
     parser.add_argument("out")
-    parser.add_argument("--pid-dir", default="benchmark/run")
+    parser.add_argument("--pid-dir", default="devops/benchmark/run")
     parser.add_argument("--stop-file", required=True)
     parser.add_argument("--label", default="")
     parser.add_argument("--interval", type=float, default=1.0)

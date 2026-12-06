@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 BENCH_XMX="${BENCH_XMX:-4G}"
@@ -48,9 +48,9 @@ fail() {
 
 usage() {
     cat <<'EOF'
-Usage: benchmark/run.sh <command>
+Usage: devops/benchmark/run.sh <command>
 
-  dataset      download the benchmark books once into benchmark/cache
+  dataset      download the benchmark books once into devops/benchmark/cache
   micro        run every JMH benchmark with the guide settings
   smoke        run every JMH benchmark once, only to check that it works
   integration  run the pipeline and search load experiments with the stack
@@ -65,7 +65,7 @@ port_open() {
 
 require_tools() {
     command -v java >/dev/null || fail "java not found: set JAVA_HOME and add it to PATH"
-    "$PYTHON" -c "import psutil" 2>/dev/null || fail "psutil not found: run $PYTHON -m pip install -r benchmark/requirements.txt"
+    "$PYTHON" -c "import psutil" 2>/dev/null || fail "psutil not found: run $PYTHON -m pip install -r devops/benchmark/requirements.txt"
 }
 
 build_jars() {
@@ -78,7 +78,7 @@ build_jars() {
 }
 
 require_dataset() {
-    "$PYTHON" -I benchmark/dataset.py --check || fail "The book cache is incomplete: run benchmark/run.sh dataset"
+    "$PYTHON" -I devops/benchmark/dataset.py --check || fail "The book cache is incomplete: run devops/benchmark/run.sh dataset"
 }
 
 jmh() {
@@ -95,7 +95,7 @@ jmh() {
         -jvmArgs "-Xms$BENCH_XMX -Xmx$BENCH_XMX" \
         -rf json -rff "$json" \
         2>&1 | tee "$LOG_DIR/$experiment.log"
-    "$PYTHON" benchmark/jmh_to_csv.py "$json" "$RUN_DIR/$experiment.csv" \
+    "$PYTHON" devops/benchmark/jmh_to_csv.py "$json" "$RUN_DIR/$experiment.csv" \
         --run-id "$RUN_ID" --experiment "$experiment" --xmx "$BENCH_XMX" --smoke "$SMOKE"
 }
 
@@ -109,16 +109,16 @@ drop_databases() {
 
 start_run() {
     RUN_ID="$(date +%Y%m%d-%H%M%S)-$1"
-    RUN_DIR="benchmark/results/$RUN_ID"
+    RUN_DIR="devops/benchmark/results/$RUN_ID"
     RAW_DIR="$RUN_DIR/raw"
-    LOG_DIR="benchmark/logs/$RUN_ID"
+    LOG_DIR="devops/benchmark/logs/$RUN_ID"
     mkdir -p "$RAW_DIR" "$LOG_DIR"
     if port_open "$MONGO_HOST_PORT"; then
         BENCH_MONGO_VERSION="$(java -cp "$INDEXING_JAR" bdsm.indexing.benchmark.BenchmarkDatabases version 2>/dev/null | tail -1)"
         export BENCH_MONGO_VERSION
     fi
     export BENCH_XMX BENCH_FORKS BENCH_THREADS BENCH_THREADS_INDEX BENCH_INDEX_SIZES
-    "$PYTHON" benchmark/run_info.py "$RUN_DIR/run.json" "$RUN_ID" "$1"
+    "$PYTHON" devops/benchmark/run_info.py "$RUN_DIR/run.json" "$RUN_ID" "$1"
     log "Results go to $RUN_DIR"
 }
 
@@ -170,7 +170,7 @@ stack_labels() {
 start_sampler() {
     STOP_FILE="$RUN_DIR/.stop-sampler"
     rm -f "$STOP_FILE"
-    "$PYTHON" benchmark/sample_resources.py "$RUN_DIR/resources.csv" --stop-file "$STOP_FILE" --label "$1" &
+    "$PYTHON" devops/benchmark/sample_resources.py "$RUN_DIR/resources.csv" --stop-file "$STOP_FILE" --label "$1" &
     SAMPLER_PID=$!
 }
 
@@ -196,11 +196,11 @@ pipeline_run() {
         log "Pipeline run $label"
         drop_pipeline_data
         BROKER_URL="$BROKER_URL" QUEUE_PREFETCH="$prefetch" INDEXING_WORKERS="$workers" INDEXING_REPLICAS="$replicas" \
-            MONGO_DATABASE="$PIPELINE_DATABASE" DATALAKE_PATH="$PIPELINE_DATALAKE" BOOK_SOURCE=benchmark/cache/books \
+            MONGO_DATABASE="$PIPELINE_DATABASE" DATALAKE_PATH="$PIPELINE_DATALAKE" BOOK_SOURCE=devops/benchmark/cache/books \
             STACK_LOG_DIR="$LOG_DIR/$label" INFRA=external bash scripts/start.sh ingestion indexing
         start_sampler "$label"
         java -cp "$INTEGRATION_JAR" bdsm.integration.load.PipelineProbe \
-            --books "$BENCH_PIPELINE_BOOKS" --books-csv "${BENCH_BOOKS_CSV:-benchmark/books.csv}" \
+            --books "$BENCH_PIPELINE_BOOKS" --books-csv "${BENCH_BOOKS_CSV:-devops/benchmark/books.csv}" \
             --broker "$BROKER_URL" --indexing-url "http://localhost:${INDEXING_PORT:-7002}" --out "$RUN_DIR/pipeline.csv" \
             --labels "$(stack_labels "$experiment" "$workers" "$replicas" 0 "$BENCH_PIPELINE_BOOKS" "" "prefetch=$prefetch;repeat=$repeat")"
         stop_sampler
@@ -225,7 +225,7 @@ search_run() {
             STACK_LOG_DIR="$LOG_DIR/$label" INFRA=external bash scripts/start.sh search
         start_sampler "$label"
         java -cp "$INTEGRATION_JAR" bdsm.integration.load.LoadGenerator \
-            --targets "$(search_targets "$replicas")" --users "$users" --queries benchmark/queries.txt \
+            --targets "$(search_targets "$replicas")" --users "$users" --queries devops/benchmark/queries.txt \
             --duration-s "$BENCH_LOAD_SECONDS" --warmup-s "$BENCH_LOAD_WARMUP" --seed "$repeat" \
             --out "$RUN_DIR/search.csv" --check-file "$RUN_DIR/.search-check" \
             --labels "$(stack_labels "$experiment" "$threads" "$replicas" "$users" "$BENCH_SEARCH_INDEX" "$BENCH_SEARCH_INDEX" "repeat=$repeat")"
@@ -260,7 +260,7 @@ run_integration() {
     SERVICE_XMX="${SERVICE_XMX:-2G}"
     export SERVICE_XMX
     PIPELINE_DATABASE="bench_pipeline"
-    PIPELINE_DATALAKE="benchmark/tmp/pipeline/datalake"
+    PIPELINE_DATALAKE="devops/benchmark/tmp/pipeline/datalake"
     start_run integration
     trap 'stop_stack; drop_databases' EXIT
     run_integration_experiments
@@ -300,7 +300,7 @@ run_smoke() {
 }
 
 case "${1:-}" in
-    dataset) "$PYTHON" -I benchmark/dataset.py ;;
+    dataset) "$PYTHON" -I devops/benchmark/dataset.py ;;
     micro) run_micro ;;
     smoke) run_smoke ;;
     integration) run_integration ;;
