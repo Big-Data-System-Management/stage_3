@@ -67,7 +67,7 @@ jobs:
 
       - name: Check that it starts
         if: matrix.system == 'linux'
-        run: target/distribution/automation/bin/automation 2>&1 | grep -q "Usage"
+        run: (target/distribution/automation/bin/automation 2>&1 || true) | grep -q "Usage"
 
       - uses: actions/upload-artifact@v7
         with:
