@@ -93,8 +93,8 @@ Every command takes `--plan FILE` and saves its files in `results/<run id>` on t
 The charts and tables come from the results folder:
 
 ```powershell
-pip install -r benchmark/requirements.txt
-python benchmark/cluster_plots.py results
+pip install -r devops/benchmark/requirements.txt
+python devops/benchmark/cluster_plots.py results
 ```
 
 They go to `results/plots`:
@@ -157,7 +157,7 @@ The integration tests run on a PC deployed alone with `plans/local.example.prope
 $env:DATALAKE_BACKEND = "s3"; $env:DATALAKE_S3_ENDPOINT = "http://localhost:7070"
 $env:DATALAKE_S3_ACCESS_KEY = "stage3"; $env:DATALAKE_S3_SECRET_KEY = "stage3-secret"
 mvn -B -Pintegration -DskipTests install
-mvn -B -Pintegration -pl integration test
+mvn -B -Pintegration -pl services/integration test
 ```
 
 `STACK_HOST`, `BROKER_URL` and `MONGO_URI` point them to another PC and `STACK_DOCKER` changes the `docker` command.
