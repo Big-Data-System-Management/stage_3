@@ -1,4 +1,4 @@
-package bdsm.search.architecture.domain;
+package bdsm.search.infrastructure.adapters.memory;
 
 import bdsm.common.architecture.model.BookMetadata;
 import bdsm.common.architecture.model.events.BookProcessed;
@@ -7,6 +7,7 @@ import bdsm.search.architecture.model.BookPage;
 import bdsm.search.architecture.model.FilterValues;
 import bdsm.search.architecture.model.IndexSnapshot;
 import bdsm.search.architecture.ports.BookRepository;
+import bdsm.search.architecture.ports.ReplicatedIndex;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,13 +26,14 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-public class InMemoryIndex implements BookRepository {
+public class InMemoryIndex implements BookRepository, ReplicatedIndex {
 
     private final Map<String, int[]> postings = new HashMap<>();
     private final TreeMap<Integer, BookMetadata> books = new TreeMap<>();
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
     private Integer lastBook;
 
+    @Override
     public void apply(BookProcessed book) {
         write(() -> {
             if (books.containsKey(book.bookId())) return;
@@ -43,10 +45,12 @@ public class InMemoryIndex implements BookRepository {
         });
     }
 
+    @Override
     public IndexSnapshot snapshot(String instance, long takenAt) {
         return read(() -> new IndexSnapshot(instance, takenAt, lastBook, List.copyOf(books.values()), new HashMap<>(postings)));
     }
 
+    @Override
     public void restore(IndexSnapshot snapshot) {
         write(() -> {
             snapshot.postings().forEach((term, ids) -> postings.merge(term, ids, InMemoryIndex::union));
@@ -55,10 +59,12 @@ public class InMemoryIndex implements BookRepository {
         });
     }
 
+    @Override
     public int size() {
         return read(books::size);
     }
 
+    @Override
     public Integer lastBook() {
         return read(() -> lastBook);
     }

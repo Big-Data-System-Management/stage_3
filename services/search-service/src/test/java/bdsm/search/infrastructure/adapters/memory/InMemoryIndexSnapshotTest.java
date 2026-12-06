@@ -1,4 +1,4 @@
-package bdsm.search.architecture.domain;
+package bdsm.search.infrastructure.adapters.memory;
 
 import bdsm.common.architecture.model.BookMetadata;
 import bdsm.common.architecture.model.events.BookProcessed;

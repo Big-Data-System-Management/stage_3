@@ -2,8 +2,8 @@ package bdsm.search.infrastructure.adapters.filesystem;
 
 import bdsm.common.architecture.model.BookMetadata;
 import bdsm.common.architecture.model.events.BookProcessed;
-import bdsm.search.architecture.domain.InMemoryIndex;
 import bdsm.search.architecture.model.IndexSnapshot;
+import bdsm.search.infrastructure.adapters.memory.InMemoryIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

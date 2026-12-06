@@ -5,6 +5,7 @@ import bdsm.common.architecture.model.Readiness;
 import bdsm.common.architecture.model.events.BookProcessed;
 import bdsm.search.architecture.model.IndexSnapshot;
 import bdsm.search.architecture.ports.SnapshotStore;
+import bdsm.search.infrastructure.adapters.memory.InMemoryIndex;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 

@@ -5,6 +5,7 @@ import bdsm.common.architecture.model.events.BookProcessed;
 import bdsm.common.architecture.ports.ReadinessCheck;
 import bdsm.search.architecture.model.IndexSnapshot;
 import bdsm.search.architecture.ports.QueueMonitor;
+import bdsm.search.architecture.ports.ReplicatedIndex;
 import bdsm.search.architecture.ports.ResyncRequester;
 import bdsm.search.architecture.ports.SnapshotStore;
 
@@ -33,7 +34,7 @@ public class IndexReplica implements ReadinessCheck {
         }
     }
 
-    private final InMemoryIndex index;
+    private final ReplicatedIndex index;
     private final SnapshotStore store;
     private final QueueMonitor queue;
     private final ResyncRequester resync;
@@ -49,7 +50,7 @@ public class IndexReplica implements ReadinessCheck {
     private Long lastEmptyCheckAt;
     private Long emptySince;
 
-    public IndexReplica(InMemoryIndex index, SnapshotStore store, QueueMonitor queue, ResyncRequester resync,
+    public IndexReplica(ReplicatedIndex index, SnapshotStore store, QueueMonitor queue, ResyncRequester resync,
                         LongSupplier clock, Settings settings) {
         this.index = index;
         this.store = store;
