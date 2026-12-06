@@ -26,14 +26,14 @@ The lab PCs have no SSH and no administrator rights, so one PC cannot start cont
 
 ### Getting it
 
-The workflow `Automation` packages the app with `jpackage` into a folder with its own Java inside, about 40 MB, one for Windows and one for Linux. On every merge to `develop` it publishes them in the release `automation-latest` of the repository, which can be downloaded without logging in. A PC needs the repository folder (the zip from GitHub is enough), Docker, and the package of its system unzipped anywhere:
+`mvn package` builds the app and then, with `jlink` and `jpackage`, a folder `target/distribution/automation` with its own reduced Java inside, about 40 MB, for the system where it was built. The workflow `Automation` runs it on Windows and on Linux and compresses the two folders. On every merge to `develop` it publishes them in the release `automation-latest` of the repository, which can be downloaded without logging in. A PC needs the repository folder (the zip from GitHub is enough), Docker, and the package of its system unzipped anywhere:
 
 ```
 automation\automation.exe ...        (Windows)
 automation/bin/automation ...        (Linux)
 ```
 
-With a JDK, `mvn -f devops/automation/pom.xml package` builds `devops/automation/target/automation.jar`, which runs with `java -jar` on both systems.
+With a JDK 17 or newer, `mvn -f devops/automation/pom.xml package` leaves the same folder in `devops/automation/target/distribution/automation`, and also `target/automation.jar`, which runs with `java -jar` on both systems. `-Ddistribution.skip=true` builds only the jar.
 
 ### The plan
 
