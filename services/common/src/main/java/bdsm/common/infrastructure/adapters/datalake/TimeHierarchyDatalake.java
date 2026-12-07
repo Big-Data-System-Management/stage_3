@@ -4,6 +4,7 @@ import bdsm.common.architecture.model.Book;
 import bdsm.common.architecture.ports.Datalake;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -12,6 +13,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static bdsm.common.infrastructure.adapters.datalake.TimeHierarchyScanner.BODY_SUFFIX;
 import static bdsm.common.infrastructure.adapters.datalake.TimeHierarchyScanner.HEADER_SUFFIX;
@@ -20,6 +24,8 @@ public class TimeHierarchyDatalake implements Datalake {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH");
+    private static final int REPLACE_ATTEMPTS = 50;
+    private static final long REPLACE_RETRY_MS = 10;
 
     private final Path root;
     private final TimeHierarchyScanner scanner;
@@ -84,8 +90,24 @@ public class TimeHierarchyDatalake implements Datalake {
     }
 
     private static void writeAtomically(Path target, String content) throws IOException {
-        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
-        Files.writeString(tmp, content);
-        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        Path temporary = target.resolveSibling(target.getFileName() + "." + UUID.randomUUID() + ".tmp");
+        try {
+            Files.writeString(temporary, content);
+            replace(temporary, target);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static void replace(Path temporary, Path target) throws IOException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                return;
+            } catch (AccessDeniedException e) {
+                if (attempt == REPLACE_ATTEMPTS) throw e;
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(REPLACE_RETRY_MS));
+            }
+        }
     }
 }

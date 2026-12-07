@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -135,5 +136,31 @@ class TimeHierarchyDatalakeResilienceTest {
         List<Integer> expected = new ArrayList<>();
         for (int id = 1; id <= 60; id++) expected.add(id);
         assertEquals(expected, ids(observer));
+    }
+
+    @Test
+    void replicasStoringTheSameBookAtTheSameTimeDoNotCollide() throws Exception {
+        String body = "b".repeat(200_000);
+        int replicas = 4;
+        ExecutorService pool = Executors.newFixedThreadPool(replicas);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> tasks = new ArrayList<>();
+        for (int replica = 0; replica < replicas; replica++) {
+            TimeHierarchyDatalake datalake = new TimeHierarchyDatalake(root);
+            tasks.add(pool.submit(() -> {
+                start.await();
+                for (int i = 0; i < 50; i++) datalake.store(new Book(11, "h", body));
+                return null;
+            }));
+        }
+        start.countDown();
+        for (Future<?> task : tasks) task.get(60, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        TimeHierarchyDatalake reader = new TimeHierarchyDatalake(root);
+        assertEquals(body, reader.read(reader.locate(11).orElseThrow(), 11).body());
+        try (Stream<Path> files = Files.walk(root)) {
+            assertTrue(files.noneMatch(file -> file.getFileName().toString().endsWith(".tmp")));
+        }
     }
 }
