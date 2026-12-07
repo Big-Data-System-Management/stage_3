@@ -33,7 +33,7 @@ automation\automation.exe ...        (Windows)
 automation/bin/automation ...        (Linux)
 ```
 
-With a JDK 17 or newer, `mvn -f devops/automation/pom.xml package` leaves the same folder in `devops/automation/target/distribution/automation`, and also `target/automation.jar`, which runs with `java -jar` on both systems. `-Ddistribution.skip=true` builds only the jar.
+With a JDK 17 or newer, `mvn -f devops/automation/pom.xml package` leaves the same folder in `devops/automation/target/distribution/automation`, and also `target/automation.jar`, which runs with `java -jar` on both systems. `-Ddistribution.skip=true` builds only the jar. On Linux the JDK has to be complete, with its `jmods` folder: some distributions ship it in a separate package (on Fedora `java-25-openjdk-jmods`), and without it `jlink` stops with "java.security has been modified". The packages of the release do not need any of this, since they already carry their Java.
 
 ### The plan
 

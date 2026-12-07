@@ -90,7 +90,7 @@
                                 <delete dir="${target}/distribution"/>
                                 <copy file="${target}/${project.build.finalName}.jar" todir="${target}/app-input"/>
                                 <exec executable="${jdk}/jlink" failonerror="true">
-                                    <arg line="--add-modules ${distribution.modules} --strip-debug --no-header-files --no-man-pages"/>
+                                    <arg line="--add-modules ${distribution.modules} --strip-java-debug-attributes --no-header-files --no-man-pages"/>
                                     <arg value="--output"/>
                                     <arg value="${target}/runtime"/>
                                 </exec>
