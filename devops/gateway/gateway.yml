@@ -12,7 +12,9 @@ services:
       - consul-data:/consul/data
 
   gateway:
-    build: .
+    build:
+      context: ../..
+      dockerfile: devops/gateway/Dockerfile
     image: ghcr.io/big-data-system-management/stage3-gateway:${GATEWAY_TAG:-latest}
     container_name: stage3-gateway
     restart: unless-stopped

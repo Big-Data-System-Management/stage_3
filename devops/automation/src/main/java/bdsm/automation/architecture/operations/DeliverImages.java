@@ -28,7 +28,7 @@ public class DeliverImages {
         Map<String, Path[]> images = new LinkedHashMap<>();
         images.put("stage3-worker", new Path[]{root, root.resolve("Dockerfile")});
         images.put("stage3-broker", new Path[]{root, root.resolve("devops/broker/Dockerfile")});
-        images.put("stage3-gateway", new Path[]{root.resolve("devops/gateway"), root.resolve("devops/gateway/Dockerfile")});
+        images.put("stage3-gateway", new Path[]{root, root.resolve("devops/gateway/Dockerfile")});
         for (Map.Entry<String, Path[]> image : images.entrySet()) {
             String name = REGISTRY + image.getKey() + ":" + tag;
             progress.accept("Building " + name);
