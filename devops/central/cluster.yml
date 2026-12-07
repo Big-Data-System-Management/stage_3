@@ -31,6 +31,7 @@ x-env: &env
 x-search-env: &search-env
   <<: *env
   MONGO_URI: mongodb://host.docker.internal:27017,host.docker.internal:27018,host.docker.internal:27019/?replicaSet=rs0&readPreference=secondaryPreferred
+  CONSUL_CHECK_PATH: ${SEARCH_CHECK_PATH:-/status}
 
 services:
   books:

@@ -48,7 +48,7 @@ mongo=PC2,PC3,PC4
 clients=PC6@10.22.146.15,PC7@10.22.146.16
 ```
 
-`book.source` is the folder ingestion reads the books from, `/app/books` (the books image) by default. `java.service`, `java.search` and `mongo.cache.gb` set the memory of the services; with `auto` and `0` each agent works it out from the memory of its Docker VM. In 8 GB that gives a MongoDB cache of 1 GB, `-Xmx768m` for ingestion and indexing and `-Xmx1536m` for search.
+`book.source` is the folder ingestion reads the books from, `/app/books` (the books image) by default. `search.check.path` is the path Consul checks on every search instance, `/status` by default; with `/ready` the gateway only sends searches to the instances that report ready, in both designs. `java.service`, `java.search` and `mongo.cache.gb` set the memory of the services; with `auto` and `0` each agent works it out from the memory of its Docker VM. In 8 GB that gives a MongoDB cache of 1 GB, `-Xmx768m` for ingestion and indexing and `-Xmx1536m` for search.
 
 ### Commands
 
