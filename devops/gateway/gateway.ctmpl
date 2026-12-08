@@ -22,6 +22,7 @@ server {
     proxy_next_upstream error timeout http_502 http_503 http_504;
     proxy_next_upstream_tries 2;
     add_header X-Request-Id $request_id always;
+    add_header X-Upstream $upstream_addr always;
 
     location = /search {
         limit_except GET { deny all; }
@@ -38,9 +39,21 @@ server {
         proxy_pass http://search;
     }
 
+    location = /cluster/search {
+        limit_except GET { deny all; }
+        proxy_pass http://{{ env "CONSUL_ADDR" }}/v1/health/service/{{ env "SEARCH_SERVICE" }};
+    }
+
     location / {
+        limit_except GET { deny all; }
+        root /usr/share/nginx/html;
+        index index.html;
+        try_files $uri $uri/ @not_found;
+    }
+
+    location @not_found {
         default_type application/json;
-        return 404 '{"error":"not_found","message":"Only /search, /search/filters and /books/{book_id} are public"}';
+        return 404 '{"error":"not_found","message":"Only the web app, /search, /search/filters, /books/{book_id} and /cluster/search are public"}';
     }
 
     error_page 502 504 = @unavailable;

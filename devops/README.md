@@ -8,7 +8,7 @@ This folder holds everything that builds, deploys and measures the cluster: the 
 |---|---|
 | `stage3-worker` | ingestion, indexing, search, feeder and the load generator, chosen with `ROLE` |
 | `stage3-broker` | ActiveMQ 6.2.0 with `docker/activemq/activemq.xml` (redelivery plugin) |
-| `stage3-gateway` | Nginx and consul-template, routing `/search`, `/search/filters` and `/books/{id}` to the search instances that Consul reports healthy |
+| `stage3-gateway` | Nginx and consul-template. It serves the web app (`webapp/`) at `/`, routes `/search`, `/search/filters` and `/books/{id}` to the search instances that Consul reports healthy, and answers `/cluster/search` with their health from Consul |
 | `stage3-books` | the 2,020 benchmark books as `pg<id>.txt`, and their ids in `/books/ids.txt` |
 
 The first three are built and published by the workflows, and `automation deliver` builds them on any PC. The books are not in the repository, so `stage3-books` is built from the Stage 2 benchmark cache and pushed by hand:
