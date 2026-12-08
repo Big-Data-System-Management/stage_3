@@ -13,6 +13,7 @@ import bdsm.automation.architecture.model.NodeInfo;
 import bdsm.automation.architecture.model.NodeOrder;
 import bdsm.automation.architecture.model.Role;
 
+import java.nio.file.Path;
 import java.util.List;
 
 public interface Agents {
@@ -33,7 +34,7 @@ public interface Agents {
 
     String logs(Node node, String container, int tail);
 
-    String allLogs(Node node, String container);
+    void allLogs(Node node, String container, Path file);
 
     LoadOutcome load(Node node, LoadOrder order);
 

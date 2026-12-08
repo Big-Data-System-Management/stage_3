@@ -28,8 +28,13 @@ public class FileResults implements Results {
     }
 
     @Override
+    public Path file(String folder, String file) {
+        return folder(folder).resolve(checked(file));
+    }
+
+    @Override
     public void write(String folder, String file, String content) {
-        Path path = folder(folder).resolve(checked(file));
+        Path path = file(folder, file);
         try {
             Files.writeString(path, content, StandardCharsets.UTF_8);
         } catch (IOException e) {

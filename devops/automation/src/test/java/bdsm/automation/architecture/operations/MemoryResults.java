@@ -17,6 +17,11 @@ class MemoryResults implements Results {
     }
 
     @Override
+    public Path file(String folder, String file) {
+        return Path.of(folder, file);
+    }
+
+    @Override
     public void write(String folder, String file, String content) {
         files.put(folder + "/" + file, content);
     }

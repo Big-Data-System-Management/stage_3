@@ -37,7 +37,7 @@ public class CollectLogs {
             try {
                 List<String> names = agents.containers(node).stream().map(ContainerState::name).toList();
                 for (String name : names) {
-                    results.write(folder, node.name() + "-" + name + ".log", agents.allLogs(node, name));
+                    agents.allLogs(node, name, results.file(folder, node.name() + "-" + name + ".log"));
                     saved++;
                 }
                 progress.accept(node.name() + ": " + (names.isEmpty() ? "no stage3 containers" : String.join(", ", names)));

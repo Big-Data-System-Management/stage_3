@@ -5,6 +5,7 @@ import bdsm.automation.architecture.model.ContainerState;
 import bdsm.automation.architecture.model.DockerInfo;
 import bdsm.automation.architecture.ports.Containers;
 
+import java.io.OutputStream;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -90,8 +91,7 @@ class RecordingContainers implements Containers {
     }
 
     @Override
-    public String allLogs(String container) {
-        return "";
+    public void allLogs(String container, OutputStream output) {
     }
 
     @Override

@@ -6,6 +6,7 @@ import bdsm.automation.architecture.model.DockerInfo;
 import bdsm.automation.architecture.ports.Containers;
 import bdsm.automation.architecture.ports.OperatingSystem;
 
+import java.io.OutputStream;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -124,8 +125,8 @@ public class DockerCli implements Containers {
     }
 
     @Override
-    public String allLogs(String container) {
-        return docker(List.of("logs", "--timestamps", container), null, LONG).output();
+    public void allLogs(String container, OutputStream output) {
+        system.run(List.of(docker, "logs", "--timestamps", container), null, LONG, output);
     }
 
     @Override

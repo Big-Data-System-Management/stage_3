@@ -6,6 +6,7 @@ import bdsm.automation.architecture.ports.OperatingSystem;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -35,25 +36,34 @@ abstract class JvmOperatingSystem implements OperatingSystem {
 
     @Override
     public CommandResult run(List<String> command, Path directory, Duration timeout) {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        int exitCode = run(command, directory, timeout, output);
+        return new CommandResult(exitCode, output.toString(StandardCharsets.UTF_8));
+    }
+
+    @Override
+    public int run(List<String> command, Path directory, Duration timeout, OutputStream output) {
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
         if (directory != null) builder.directory(directory.toFile());
         try {
             Process process = builder.start();
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            Thread reader = new Thread(() -> copy(process.getInputStream(), output));
+            Thread reader = new Thread(() -> copy(process, output));
             reader.start();
             if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly();
                 reader.join(1000);
-                return new CommandResult(124, output.toString(StandardCharsets.UTF_8) + "\nTimed out after " + timeout.toSeconds() + " s\n");
+                write(output, "\nTimed out after " + timeout.toSeconds() + " s\n");
+                return 124;
             }
             reader.join();
-            return new CommandResult(process.exitValue(), output.toString(StandardCharsets.UTF_8));
+            return process.exitValue();
         } catch (IOException e) {
-            return new CommandResult(127, "Could not run " + command.get(0) + ": " + e.getMessage() + "\n");
+            write(output, "Could not run " + command.get(0) + ": " + e.getMessage() + "\n");
+            return 127;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new CommandResult(130, "Interrupted\n");
+            write(output, "Interrupted\n");
+            return 130;
         }
     }
 
@@ -84,9 +94,17 @@ abstract class JvmOperatingSystem implements OperatingSystem {
         }
     }
 
-    private static void copy(InputStream input, ByteArrayOutputStream output) {
-        try {
+    private static void copy(Process process, OutputStream output) {
+        try (InputStream input = process.getInputStream()) {
             input.transferTo(output);
+        } catch (IOException e) {
+            process.destroyForcibly();
+        }
+    }
+
+    private static void write(OutputStream output, String text) {
+        try {
+            output.write(text.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

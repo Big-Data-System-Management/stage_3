@@ -14,6 +14,7 @@ import bdsm.automation.architecture.model.NodeOrder;
 import bdsm.automation.architecture.model.Role;
 import bdsm.automation.architecture.ports.Agents;
 
+import java.nio.file.Path;
 import java.util.List;
 
 class FakeAgents implements Agents {
@@ -61,7 +62,7 @@ class FakeAgents implements Agents {
     }
 
     @Override
-    public String allLogs(Node node, String container) {
+    public void allLogs(Node node, String container, Path file) {
         throw new UnsupportedOperationException();
     }
 
