@@ -39,6 +39,13 @@ With a JDK 17 or newer, `mvn -f devops/automation/pom.xml package` leaves the sa
 
 A plan file lists the PCs and their role. `plans/lab.example.properties` is the plan of the lab with 7 PCs, `plans/three-pcs.example.properties` a smaller cluster with a gateway that also runs the load and two workers, and `plans/local.example.properties` runs everything on one PC. The `-replicated` variants of the first two use the replicated design, with no MongoDB. The plans of both designs set `search.check.path=/ready`, so that Consul only sends searches to an instance that is ready: one that reaches MongoDB in the central design, one with its whole index in the replicated one. Copy one, set the addresses and change the token.
 
+`plans/make-plans.cmd` on Windows and `plans/make-plans.sh` on Linux write those files from the addresses of the PCs, in the folder they are called from: `central.properties` and `replicated.properties`, with the token `stage3`, and the suite of each design as `central.steps` and `replicated.steps`. The first address is the gateway. With five or more, the next four are workers and the rest clients; with three or four, the next two are workers and the fourth a client, and the suites are the ones of three PCs.
+
+```
+devops\plans\make-plans.cmd 10.22.146.10 10.22.146.11 10.22.146.12 10.22.146.13 10.22.146.14 10.22.146.15 10.22.146.16
+bash devops/plans/make-plans.sh 10.22.146.10 10.22.146.11 10.22.146.12 10.22.146.13 10.22.146.14 10.22.146.15 10.22.146.16
+```
+
 ```
 design=central
 agent.token=change-me
