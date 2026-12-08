@@ -8,6 +8,7 @@ import bdsm.common.infrastructure.adapters.datalake.DatalakeReadinessCheck;
 import bdsm.common.infrastructure.adapters.datalake.Datalakes;
 import bdsm.common.infrastructure.adapters.http.ServiceApp;
 import bdsm.common.infrastructure.config.Config;
+import bdsm.common.infrastructure.process.Startup;
 import bdsm.ingestion.architecture.operations.IngestBook;
 import bdsm.ingestion.architecture.ports.BookSource;
 import bdsm.ingestion.infrastructure.adapters.broker.IngestionHandler;
@@ -21,7 +22,11 @@ import java.util.List;
 
 public class App {
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Startup.run("Ingestion", () -> start(args));
+    }
+
+    private static void start(String[] args) throws Exception {
         int port = Config.getInt("INGESTION_PORT", 7001);
         int threads = Config.getInt("INGESTION_HTTP_THREADS", 8);
         int workers = Config.getInt("INGESTION_WORKERS", 1);

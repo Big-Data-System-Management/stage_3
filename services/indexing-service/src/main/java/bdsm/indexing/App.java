@@ -14,6 +14,7 @@ import bdsm.common.infrastructure.adapters.datalake.Datalakes;
 import bdsm.common.infrastructure.adapters.http.ApiError;
 import bdsm.common.infrastructure.adapters.http.ServiceApp;
 import bdsm.common.infrastructure.config.Config;
+import bdsm.common.infrastructure.process.Startup;
 import bdsm.indexing.architecture.operations.IndexBook;
 import bdsm.indexing.architecture.operations.RebuildIndex;
 import bdsm.indexing.architecture.operations.ResyncIndex;
@@ -34,7 +35,11 @@ public class App {
 
     private static final Duration MONGO_CHECK_TIMEOUT = Duration.ofMillis(1500);
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Startup.run("Indexing", () -> start(args));
+    }
+
+    private static void start(String[] args) throws Exception {
         int port = Config.getInt("INDEXING_PORT", 7002);
         int threads = Config.getInt("INDEXING_HTTP_THREADS", 8);
         int workers = Config.getInt("INDEXING_WORKERS", 2);
