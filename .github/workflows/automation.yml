@@ -16,9 +16,6 @@ on:
 permissions:
   contents: read
 
-env:
-  MODULES: java.base,java.compiler,java.net.http,java.sql,jdk.httpserver
-
 jobs:
   package:
     strategy:
@@ -44,18 +41,8 @@ jobs:
           cache: maven
           cache-dependency-path: devops/automation/pom.xml
 
-      - name: Build and test
+      - name: Build, test and package with its own Java
         run: mvn -B package
-
-      - name: Build the app image
-        run: |
-          mkdir -p target/app-input
-          cp target/automation.jar target/app-input/
-          jlink --add-modules "$MODULES" --strip-debug --no-header-files --no-man-pages --output target/runtime
-          extra=()
-          if [ "${{ matrix.system }}" = windows ]; then extra=(--win-console); fi
-          jpackage --type app-image --name automation --input target/app-input --main-jar automation.jar \
-            --main-class bdsm.automation.App --runtime-image target/runtime --dest target/distribution "${extra[@]}"
 
       - name: Pack it for Windows
         if: matrix.system == 'windows'

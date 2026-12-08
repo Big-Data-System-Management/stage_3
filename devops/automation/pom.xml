@@ -14,6 +14,8 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <gson.version>2.11.0</gson.version>
         <junit.version>5.11.4</junit.version>
+        <distribution.modules>java.base,java.compiler,java.net.http,java.sql,jdk.httpserver</distribution.modules>
+        <distribution.skip>false</distribution.skip>
     </properties>
 
     <dependencies>
@@ -60,6 +62,60 @@
                                     <mainClass>bdsm.automation.App</mainClass>
                                 </transformer>
                             </transformers>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>distribution</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${distribution.skip}</skip>
+                            <target>
+                                <property name="target" value="${project.build.directory}"/>
+                                <property name="jdk" value="${java.home}/bin"/>
+                                <delete dir="${target}/runtime"/>
+                                <delete dir="${target}/app-input"/>
+                                <attrib readonly="false">
+                                    <fileset dir="${target}" includes="distribution/**" erroronmissingdir="false"/>
+                                </attrib>
+                                <delete dir="${target}/distribution"/>
+                                <copy file="${target}/${project.build.finalName}.jar" todir="${target}/app-input"/>
+                                <exec executable="${jdk}/jlink" failonerror="true">
+                                    <arg line="--add-modules ${distribution.modules} --strip-java-debug-attributes --no-header-files --no-man-pages"/>
+                                    <arg value="--output"/>
+                                    <arg value="${target}/runtime"/>
+                                </exec>
+                                <exec executable="${jdk}/jpackage" osfamily="windows" failonerror="true">
+                                    <arg line="--type app-image --name automation --main-jar automation.jar --main-class bdsm.automation.App --win-console"/>
+                                    <arg value="--input"/>
+                                    <arg value="${target}/app-input"/>
+                                    <arg value="--runtime-image"/>
+                                    <arg value="${target}/runtime"/>
+                                    <arg value="--dest"/>
+                                    <arg value="${target}/distribution"/>
+                                </exec>
+                                <exec executable="${jdk}/jpackage" osfamily="unix" failonerror="true">
+                                    <arg line="--type app-image --name automation --main-jar automation.jar --main-class bdsm.automation.App"/>
+                                    <arg value="--input"/>
+                                    <arg value="${target}/app-input"/>
+                                    <arg value="--runtime-image"/>
+                                    <arg value="${target}/runtime"/>
+                                    <arg value="--dest"/>
+                                    <arg value="${target}/distribution"/>
+                                </exec>
+                                <attrib readonly="false">
+                                    <fileset dir="${target}" includes="distribution/**"/>
+                                </attrib>
+                            </target>
                         </configuration>
                     </execution>
                 </executions>
