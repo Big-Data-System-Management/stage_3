@@ -91,6 +91,7 @@ services:
       ROLE: search
       INSTANCE_ID: ${NODE_ID}-search-1
       MONGO_URI: mongodb://${MONGO_MEMBERS}/?replicaSet=rs0&readPreference=secondaryPreferred
+      CONSUL_CHECK_PATH: ${SEARCH_CHECK_PATH:-/status}
     ports:
       - "7003:7003"
 
