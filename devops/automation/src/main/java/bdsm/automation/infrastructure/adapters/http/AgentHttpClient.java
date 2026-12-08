@@ -22,6 +22,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
 
@@ -81,8 +84,22 @@ public class AgentHttpClient implements Agents {
     }
 
     @Override
-    public String allLogs(Node node, String container) {
-        return get(node, "/logs/all?container=" + URLEncoder.encode(container, StandardCharsets.UTF_8), SLOW);
+    public void allLogs(Node node, String container, Path file) {
+        HttpRequest request = HttpRequest.newBuilder(uri(node, "/logs/all?container=" + URLEncoder.encode(container, StandardCharsets.UTF_8)))
+                .timeout(SLOW).header(AgentServer.TOKEN_HEADER, token).GET().build();
+        try {
+            HttpResponse<Path> response = client.send(request, HttpResponse.BodyHandlers.ofFile(file,
+                    StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING));
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("Agent of " + node.name() + " answered " + response.statusCode() + ": " + Files.readString(file));
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("No answer from the agent of " + node.name() + " at " + node.address() + ":" + port
+                    + " (" + e.getClass().getSimpleName() + ")", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted", e);
+        }
     }
 
     @Override

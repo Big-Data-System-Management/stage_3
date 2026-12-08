@@ -4,6 +4,7 @@ import bdsm.automation.architecture.model.CommandResult;
 import bdsm.automation.architecture.model.ContainerState;
 import bdsm.automation.architecture.model.DockerInfo;
 
+import java.io.OutputStream;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -46,5 +47,6 @@ public interface Containers {
     CommandResult build(Path context, Path dockerfile, String tag);
 
     CommandResult push(String tag);
-    String allLogs(String container);
+
+    void allLogs(String container, OutputStream output);
 }

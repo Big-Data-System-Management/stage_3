@@ -104,7 +104,11 @@ public class AgentServer {
                 json(exchange, 400, Map.of("error", "only stage3 containers"));
                 return;
             }
-            text(exchange, 200, containers.allLogs(container));
+            exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream output = exchange.getResponseBody()) {
+                containers.allLogs(container, output);
+            }
         });
         route("POST", "/load", exchange -> {
             LoadOrder order = read(exchange, LoadOrder.class);

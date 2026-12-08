@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 
 public class DeployCluster {
 
-    private static final long READY_WAIT_MS = 180_000;
+    private static final long READY_WAIT_MS = 600_000;
 
     private final Agents agents;
     private final ServiceCatalog catalog;
