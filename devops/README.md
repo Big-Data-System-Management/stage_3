@@ -37,7 +37,7 @@ With a JDK 17 or newer, `mvn -f devops/automation/pom.xml package` leaves the sa
 
 ### The plan
 
-A plan file lists the PCs and their role. `plans/lab.example.properties` is the plan of the lab with 7 PCs, `plans/three-pcs.example.properties` a smaller cluster with a gateway that also runs the load and two workers, and `plans/local.example.properties` runs everything on one PC. The `-replicated` variants of the first two use the replicated design, with no MongoDB and `search.check.path=/ready`, so that Consul only sends searches to an instance with its whole index. Copy one, set the addresses and change the token.
+A plan file lists the PCs and their role. `plans/lab.example.properties` is the plan of the lab with 7 PCs, `plans/three-pcs.example.properties` a smaller cluster with a gateway that also runs the load and two workers, and `plans/local.example.properties` runs everything on one PC. The `-replicated` variants of the first two use the replicated design, with no MongoDB. The plans of both designs set `search.check.path=/ready`, so that Consul only sends searches to an instance that is ready: one that reaches MongoDB in the central design, one with its whole index in the replicated one. Copy one, set the addresses and change the token.
 
 ```
 design=central
