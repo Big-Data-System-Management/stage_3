@@ -16,6 +16,7 @@ import java.util.Optional;
 class RecordingContainers implements Containers {
 
     final List<String> calls = new ArrayList<>();
+    final List<ContainerState> containers = new ArrayList<>();
     CommandResult imageResult = new CommandResult(0, "");
 
     @Override
@@ -25,12 +26,12 @@ class RecordingContainers implements Containers {
 
     @Override
     public CommandResult pull(Path composeFile, List<String> profiles) {
-        throw new UnsupportedOperationException();
+        return record("pull", profiles);
     }
 
     @Override
     public CommandResult up(Path composeFile, List<String> profiles) {
-        throw new UnsupportedOperationException();
+        return record("up", profiles);
     }
 
     @Override
@@ -45,7 +46,7 @@ class RecordingContainers implements Containers {
 
     @Override
     public List<ContainerState> list(String namePrefix) {
-        return List.of();
+        return containers.stream().filter(container -> container.name().startsWith(namePrefix)).toList();
     }
 
     @Override

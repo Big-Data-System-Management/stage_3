@@ -32,14 +32,17 @@ public class DeployNode {
         workspace.writeEnvironment(order.design(), environment);
         Path compose = workspace.composeFile(order.design(), order.role());
         StringBuilder output = new StringBuilder();
-        if (order.pull()) {
+        boolean hasServices = order.role() != Role.WORKER || !order.profiles().isEmpty();
+        if (hasServices && order.pull()) {
             CommandResult pulled = containers.pull(compose, order.profiles());
             output.append(pulled.output());
             if (!pulled.ok()) return new CommandResult(pulled.exitCode(), output.toString());
         }
-        CommandResult started = containers.up(compose, order.profiles());
-        output.append(started.output());
-        if (!started.ok()) return new CommandResult(started.exitCode(), output.toString());
+        if (hasServices) {
+            CommandResult started = containers.up(compose, order.profiles());
+            output.append(started.output());
+            if (!started.ok()) return new CommandResult(started.exitCode(), output.toString());
+        }
         if (order.role() == Role.WORKER && !order.profiles().contains("search")) {
             List<String> running = containers.list("stage3-").stream()
                     .filter(container -> container.running() && NodeLayout.SERVICE_CONTAINERS.contains(container.name()))
