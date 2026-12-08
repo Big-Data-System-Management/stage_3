@@ -1,6 +1,6 @@
 deploy --design replicated --workers 4
 books --design replicated --workers 4 --run-id replicated-books --count 2000
-integrity --design replicated --workers 4 --run-id replicated-integrity
+integrity --design replicated --workers 4 --run-id replicated-integrity --count 2000
 load --design replicated --workers 4 --run-id replicated-w4-r1 --duration 60
 load --design replicated --workers 4 --run-id replicated-w4-r2 --duration 60
 deploy --design replicated --workers 3
@@ -11,7 +11,7 @@ load --design replicated --workers 2 --run-id replicated-w2-r1 --duration 60
 load --design replicated --workers 2 --run-id replicated-w2-r2 --duration 60
 deploy --design replicated --workers 4
 load --design replicated --workers 4 --run-id replicated-chaos-pc5 --duration 90 --chaos "PC5:ingestion+indexing+search:kill:30@20"
-integrity --design replicated --workers 4 --run-id replicated-integrity-pc5
+integrity --design replicated --workers 4 --run-id replicated-integrity-pc5 --count 2000
 load --design replicated --workers 4 --run-id replicated-chaos-pc4-pc5 --duration 90 --chaos "PC4:ingestion+indexing+search:kill:30@20;PC5:ingestion+indexing+search:kill:30@20"
-integrity --design replicated --workers 4 --run-id replicated-integrity-pc4-pc5
+integrity --design replicated --workers 4 --run-id replicated-integrity-pc4-pc5 --count 2000
 collect-logs --design replicated --label replicated
