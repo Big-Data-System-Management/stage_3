@@ -6,6 +6,7 @@ import bdsm.common.infrastructure.adapters.broker.BrokerReadinessCheck;
 import bdsm.common.infrastructure.adapters.broker.EventBus;
 import bdsm.common.infrastructure.adapters.http.ServiceApp;
 import bdsm.common.infrastructure.config.Config;
+import bdsm.common.infrastructure.process.Startup;
 import bdsm.search.architecture.domain.IndexReplica;
 import bdsm.search.architecture.operations.SearchService;
 import bdsm.search.architecture.ports.BookRepository;
@@ -30,7 +31,11 @@ public class App {
 
     private static final Duration MONGO_CHECK_TIMEOUT = Duration.ofMillis(1500);
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Startup.run("Search", () -> start(args));
+    }
+
+    private static void start(String[] args) throws Exception {
         int port = Config.getInt("SEARCH_PORT", 7003);
         int threads = Config.getInt("SEARCH_HTTP_THREADS", 32);
         String corsOrigin = Config.get("SEARCH_CORS_ORIGIN", "*");

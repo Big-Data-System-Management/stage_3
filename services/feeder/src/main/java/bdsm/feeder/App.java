@@ -3,12 +3,17 @@ package bdsm.feeder;
 import bdsm.common.architecture.model.events.BookRequested;
 import bdsm.common.architecture.model.events.IndexRebuildRequested;
 import bdsm.common.infrastructure.adapters.broker.EventBus;
+import bdsm.common.infrastructure.process.Startup;
 
 public class App {
 
     private static final String USAGE = "Usage: feeder request <first_id> [last_id] | feeder rebuild";
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Startup.run("Feeder", () -> start(args));
+    }
+
+    private static void start(String[] args) throws Exception {
         if (args.length == 0) {
             System.err.println(USAGE);
             System.exit(1);

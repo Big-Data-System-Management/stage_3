@@ -97,6 +97,8 @@ Every command takes `--plan FILE` and saves its files in `results/<run id>` on t
 
 `plans/benchmark.example.txt` is a suite for the central design: books, scaling with 4, 3 and 2 workers, two failures with an integrity check after each one, and the logs. `plans/benchmark-replicated.example.txt` does the same with the replicated design. `plans/benchmark-three-pcs.example.txt` and its `-replicated` variant are the short version for the plans of three PCs: 200 books, 2 and 1 workers and one failure of PC3.
 
+The loads with `--chaos` last 300 s in the lab suites and 180 s in the three-PC ones, the same in both designs so their runs can be compared. A search instance of the replicated design that comes back after 30 s down waits `SNAPSHOT_WAIT_MS` (60 s) for a snapshot and then receives every book again, so the time grows with the books: it is healthy again about 110 s after it went down with 200 books and about 170 s with 2,000.
+
 The charts and tables come from the results folder:
 
 ```powershell
@@ -148,7 +150,7 @@ The lab session lasts two hours, so the plan takes 70 minutes and leaves the res
 
 47 to 57 min: 2,000 books again, integrity check, the same scaling runs as for central.
 
-57 to 67 min: replicated failures, only valid once search reports `/ready` and the plan uses `search.check.path=/ready`.
+57 to 67 min: replicated failures.
 
 67 to 70 min: save the logs of the replicated design and collect every run.
 
@@ -156,7 +158,19 @@ If a client reaches 95 % CPU, the client is the bottleneck: PC5 becomes a client
 
 ## Known limits
 
-A search instance of the replicated design that restarts cannot rely on its own snapshot, even on the same PC. The books it applied after its last snapshot were already acknowledged to the broker, so they are not in its queue anymore. It waits `SNAPSHOT_WAIT_MS` for a newer snapshot and then asks indexing for a resync, and while it waits it answers with an incomplete index. Until search reports `/ready` and Consul checks it, the gateway sends it searches anyway, so failures of the replicated design are not valid yet.
+A search instance of the replicated design that restarts cannot rely on its own snapshot, even on the same PC. The books it applied after its last snapshot were already acknowledged to the broker, so they are not in its queue anymore. It waits `SNAPSHOT_WAIT_MS` for a newer snapshot and then asks indexing for a resync, and while it waits its index is incomplete. During that time `/ready` answers 503, and since the plans set `search.check.path=/ready`, Consul keeps the instance out of the gateway until it has its whole index. After 30 s down it is healthy again about 110 s after it went down with 200 books and about 170 s with 2,000.
+
+On a Linux PC with `ufw` and an incoming policy of `DROP`, a container that connects to a port published on the address of its own PC is blocked: the connection reaches the host through `docker-proxy`, and `ufw` drops it (`[UFW BLOCK]` in `journalctl -k`). It happens when the same PC holds the MongoDB member and the services that use it, so the central deploy fails while it initiates the replica set. This rule lets the Docker networks reach the ports of the workers:
+
+```
+sudo ufw allow from 172.16.0.0/12 to any port 27017,7001,7002,7003 proto tcp comment 'stage3 docker'
+```
+
+and this one removes it:
+
+```
+sudo ufw delete allow from 172.16.0.0/12 to any port 27017,7001,7002,7003 proto tcp
+```
 
 The integration tests run on a PC deployed alone with `plans/local.example.properties` and `book.source=/app/sample_dataset`, since they expect every consumer of the broker to be on that PC and request books of `sample_dataset`. `Stack.java` stops and starts the `stage3-<service>` containers with `docker`, and `ReplicasIT` adds a second indexing container with the same image and settings and removes it at the end. They wait for `/status` of every container they start. The tests write books to the same datalake as the cluster:
 
