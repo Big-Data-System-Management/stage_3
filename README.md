@@ -376,6 +376,18 @@ These tests do not run in `mvn clean package`: the `integration` module only exi
 
 The cluster benchmarks (books, load, node failures and integrity) run with `automation`, as explained in [`devops/README.md`](devops/README.md#benchmarks). This section covers the JMH micro-benchmarks of one PC.
 
+### Lab results
+
+The results of the lab session on 9 December 2026, where both designs ran their 17-step suites on seven PCs, are in the release [`lab-results-2026-12-09`](https://github.com/Big-Data-System-Management/stage_3/releases/tag/lab-results-2026-12-09), tagged on the commit they ran with. Its zip holds `results/<run id>/` per run, the logs of every container per PC in `results/logs-central/` and `results/logs-replicated/`, the console output of each suite, the cluster plans and `check.log` with the hardware of every PC.
+
+| Run id (`central-*` or `replicated-*`) | What it measured |
+|---|---|
+| `books` | 2,000 books requested and indexed with four workers |
+| `integrity` | Every requested book present in every search instance |
+| `w4-r1`, `w4-r2`, `w3-r1`, `w3-r2`, `w2-r1`, `w2-r2` | Search load with 4, 3 and 2 workers, two repetitions each |
+| `chaos-pc5`, `chaos-pc4-pc5` | Search load while PC5, or PC4 and PC5, are killed and restarted |
+| `integrity-pc5`, `integrity-pc4-pc5` | Integrity check after each failure |
+
 The book list is fixed in `devops/benchmark/books.csv` (2020 books). Download them once into `devops/benchmark/cache/`; it takes about 3 hours and can be stopped and resumed:
 
 ```bash
