@@ -1,0 +1,2 @@
+include:
+  - ../central/gateway-node.yml

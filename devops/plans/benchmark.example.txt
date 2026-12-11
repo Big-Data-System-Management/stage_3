@@ -1,0 +1,17 @@
+deploy --design central --workers 4
+books --design central --workers 4 --run-id central-books --count 2000
+integrity --design central --workers 4 --run-id central-integrity --count 2000
+load --design central --workers 4 --run-id central-w4-r1 --duration 60
+load --design central --workers 4 --run-id central-w4-r2 --duration 60
+deploy --design central --workers 3
+load --design central --workers 3 --run-id central-w3-r1 --duration 60
+load --design central --workers 3 --run-id central-w3-r2 --duration 60
+deploy --design central --workers 2
+load --design central --workers 2 --run-id central-w2-r1 --duration 60
+load --design central --workers 2 --run-id central-w2-r2 --duration 60
+deploy --design central --workers 4
+load --design central --workers 4 --run-id central-chaos-pc5 --duration 300 --chaos "PC5:ingestion+indexing+search:kill:30@20"
+integrity --design central --workers 4 --run-id central-integrity-pc5 --count 2000
+load --design central --workers 4 --run-id central-chaos-pc4-pc5 --duration 300 --chaos "PC4:ingestion+indexing+search:kill:30@20;PC5:ingestion+indexing+search:kill:30@20"
+integrity --design central --workers 4 --run-id central-integrity-pc4-pc5 --count 2000
+collect-logs --design central --label central

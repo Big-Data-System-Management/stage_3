@@ -1,0 +1,10 @@
+deploy --design central --workers 2
+books --design central --workers 2 --run-id central-books --count 200
+integrity --design central --workers 2 --run-id central-integrity --count 200
+load --design central --workers 2 --run-id central-w2 --duration 60
+deploy --design central --workers 1
+load --design central --workers 1 --run-id central-w1 --duration 60
+deploy --design central --workers 2
+load --design central --workers 2 --run-id central-chaos-pc3 --duration 180 --chaos "PC3:ingestion+indexing+search:kill:30@20"
+integrity --design central --workers 2 --run-id central-integrity-pc3 --count 200
+collect-logs --design central --label central

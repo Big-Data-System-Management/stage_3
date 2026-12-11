@@ -1,21 +1,60 @@
 services:
   mongodb:
-    image: mongo:8.3.11
-    container_name: stage2-mongodb
+    image: mongo:8.3.17
+    container_name: stage3-mongodb
     ports:
       - "27017:27017"
     volumes:
       - mongo-data:/data/db
 
+  mongodb-replica-set:
+    image: mongo:8.3.17
+    container_name: stage3-mongodb-rs
+    profiles: ["replica-set"]
+    ports:
+      - "27017:27017"
+      - "27018:27018"
+      - "27019:27019"
+    volumes:
+      - mongo-rs-data:/data
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        for port in 27017 27018 27019; do
+          mkdir -p /data/db$$port
+          mongod --replSet rs0 --port $$port --dbpath /data/db$$port --bind_ip_all --fork --logpath /data/mongod$$port.log
+        done
+        mongosh --port 27017 --quiet --eval 'try { rs.status() } catch (e) { rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017", priority: 2}, {_id: 1, host: "localhost:27018"}, {_id: 2, host: "localhost:27019"}]}) }'
+        tail -F /data/mongod27017.log /data/mongod27018.log /data/mongod27019.log
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27017", "--quiet", "--eval", "quit(db.hello().isWritablePrimary || db.hello().secondary ? 0 : 1)"]
+      interval: 5s
+      retries: 24
+
   activemq:
     image: apache/activemq-classic:6.2.0
-    container_name: stage2-activemq
+    container_name: stage3-activemq
     ports:
       - "61616:61616"
       - "8161:8161"
     volumes:
       - activemq-data:/opt/apache-activemq/data
+      - ./docker/activemq/activemq.xml:/opt/apache-activemq/conf/activemq.xml:ro
+
+  storage:
+    image: versity/versitygw:v1.11.0
+    container_name: stage3-storage
+    environment:
+      ROOT_ACCESS_KEY: stage3
+      ROOT_SECRET_KEY: stage3-secret
+    command: ["--port", ":7070", "posix", "/data"]
+    ports:
+      - "7070:7070"
+    volumes:
+      - storage-data:/data
 
 volumes:
   mongo-data:
+  mongo-rs-data:
   activemq-data:
+  storage-data:
