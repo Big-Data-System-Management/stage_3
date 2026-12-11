@@ -97,7 +97,7 @@ Every command takes `--plan FILE` and saves its files in `results/<run id>` on t
 
 `plans/benchmark.example.txt` is a suite for the central design: books, scaling with 4, 3 and 2 workers, two failures with an integrity check after each one, and the logs. `plans/benchmark-replicated.example.txt` does the same with the replicated design. `plans/benchmark-three-pcs.example.txt` and its `-replicated` variant are the short version for the plans of three PCs: 200 books, 2 and 1 workers and one failure of PC3.
 
-The loads with `--chaos` last 300 s in the lab suites and 180 s in the three-PC ones, the same in both designs so their runs can be compared. A search instance of the replicated design that comes back after 30 s down waits `SNAPSHOT_WAIT_MS` (60 s) for a snapshot and then receives every book again, so the time grows with the books: it is healthy again about 110 s after it went down with 200 books and about 170 s with 2,000.
+The loads with `--chaos` last 300 s in the lab suites and 180 s in the three-PC ones, the same in both designs so their runs can be compared. A search instance of the replicated design that comes back after 30 s down waits `SNAPSHOT_WAIT_MS` (60 s) for a snapshot and then receives every book again, so the time grows with the books: it was healthy again about 110 s after it went down with 200 books on three PCs, and 367 to 402 s with 2,000 in the lab run.
 
 The charts and tables come from the results folder:
 
@@ -130,35 +130,22 @@ docker compose -f devops/central/cluster.yml --profile books --profile tools dow
 
 Set `GATEWAY_PORT=8080` if port 80 is taken. The cluster uses the ports 27017 to 27019, 61616 and 8161 like the development `docker-compose.yml`, so stop that one first. Always stop with the same `--profile` flags you started with, or the `books` container stays and the next start fails with "network not found".
 
-## Rehearsal plan
+## Lab run
 
-The statement asks for at least two instances of every service on different physical PCs, at least three scaling configurations counted in physical PCs, and a failure of two or three nodes at once while enough of them stay alive. So the scaling changes the number of workers with the same load, and the clients stay fixed. With 7 PCs, PC1 is the gateway node, PC2 to PC5 are workers (in the central design PC2, PC3 and PC4 also hold one member of the replica set each), and PC6 and PC7 are clients.
+The suites `plans/benchmark.example.txt` and `plans/benchmark-replicated.example.txt` ran on seven PCs on 9 December 2026: central from 13:09 to 14:04 UTC and replicated from 14:07 to 14:43 UTC, with all 17 steps of each completed. PC1 was the gateway node, PC2 to PC5 the workers (in the central design PC2, PC3 and PC4 also held one member of the replica set each), and PC6 and PC7 the load clients, with 8 users each. Between the two suites, `stop --remove-data` emptied every PC, so the replicated design started from an empty datalake.
 
-The scaling configurations are 4, 3 and 2 workers, with the same clients and users per client, so all of them keep two instances of each service on different PCs. They go down from 4 with `deploy --workers 3` and `--workers 2`; in the central design the MongoDB member of PC4 keeps running. Going down also means that nobody has to wait for a late search instance to catch up.
+| Steps | What ran |
+|---|---|
+| 1–3 | `deploy` with 4 workers, 2,000 books, integrity check |
+| 4–11 | Scaling: two loads of 60 s with 4 workers, then `deploy --workers 3` and two more, then `--workers 2` and two more; in the central design the MongoDB member of PC4 kept running with 2 workers |
+| 12–16 | `deploy` with 4 workers again; a load of 300 s with PC5 killed at 20 s and restarted 30 s later, integrity check; the same with PC4 and PC5 killed together, integrity check |
+| 17 | `collect-logs` |
 
-The lab session lasts two hours, so the plan takes 70 minutes and leaves the rest for problems.
-
-0 to 10 min: start Docker Desktop and the agent on every PC, `check` from the coordinator and fix any port that does not answer.
-
-10 to 20 min: `deploy` the central design, 2,000 books, integrity check.
-
-20 to 32 min: central scaling with 4, 3 and 2 workers, two runs of 60 s each, recording every run.
-
-32 to 42 min: `deploy` with 4 workers again. Central failures under load: one worker down, then PC4 and PC5 down together (two workers stay alive and the replica set keeps its majority). Last, the limit test: two MongoDB members down at once, so the replica set has no primary. Integrity check after each one.
-
-42 to 47 min: save the logs of the central design, `stop`, and `deploy --design replicated`.
-
-47 to 57 min: 2,000 books again, integrity check, the same scaling runs as for central.
-
-57 to 67 min: replicated failures.
-
-67 to 70 min: save the logs of the replicated design and collect every run.
-
-If a client reaches 95 % CPU, the client is the bottleneck: PC5 becomes a client, which leaves 1 gateway, 3 workers and 3 clients, and the scaling is 3, 2 and 1 workers, the one with 1 worker only as a baseline. If the clients have CPU to spare and the cluster is not loaded, raise the users per client. With fewer PCs, clients go before workers; the minimum is 1 gateway, 3 workers (the three MongoDB members) and 1 client. With more PCs, the extra ones become clients. Whatever changes, write it down with the run id, since the report has to give the physical PCs and the instances of every configuration.
+The clients and users per client stayed the same in every configuration, so the scaling changes only the number of workers, and every configuration keeps two instances of each service on different PCs. The clients used 23 to 58 % of their CPU on average, so they were not the bottleneck. Failures of MongoDB members were not run. The results and logs are in the release `lab-results-2026-12-09`, described in the main [README](../README.md#lab-results).
 
 ## Known limits
 
-A search instance of the replicated design that restarts cannot rely on its own snapshot, even on the same PC. The books it applied after its last snapshot were already acknowledged to the broker, so they are not in its queue anymore. It waits `SNAPSHOT_WAIT_MS` for a newer snapshot and then asks indexing for a resync, and while it waits its index is incomplete. During that time `/ready` answers 503, and since the plans set `search.check.path=/ready`, Consul keeps the instance out of the gateway until it has its whole index. After 30 s down it is healthy again about 110 s after it went down with 200 books and about 170 s with 2,000.
+A search instance of the replicated design that restarts cannot rely on its own snapshot, even on the same PC. The books it applied after its last snapshot were already acknowledged to the broker, so they are not in its queue anymore. It waits `SNAPSHOT_WAIT_MS` for a newer snapshot and then asks indexing for a resync, and while it waits its index is incomplete. During that time `/ready` answers 503, and since the plans set `search.check.path=/ready`, Consul keeps the instance out of the gateway until it has its whole index. After 30 s down it was healthy again about 110 s after it went down with 200 books on three PCs, and 367 to 402 s with 2,000 in the lab run.
 
 On a Linux PC with `ufw` and an incoming policy of `DROP`, a container that connects to a port published on the address of its own PC is blocked: the connection reaches the host through `docker-proxy`, and `ufw` drops it (`[UFW BLOCK]` in `journalctl -k`). It happens when the same PC holds the MongoDB member and the services that use it, so the central deploy fails while it initiates the replica set. This rule lets the Docker networks reach the ports of the workers:
 

@@ -2,15 +2,17 @@
 
 Search Engine Project · Big Data · Grado en Ciencia e Ingeniería de Datos · Universidad de Las Palmas de Gran Canaria
 
-This repository takes the search engine over [Project Gutenberg](https://www.gutenberg.org/) books built in [Stage 2](https://github.com/Big-Data-System-Management/stage_2) and runs it on a cluster of several machines, with every service replicated across machines. At least two distributed designs are deployed, measured under the same load and under node failures, and compared to choose one for the tested workload.
+This repository takes the search engine over [Project Gutenberg](https://www.gutenberg.org/) books built in [Stage 2](https://github.com/Big-Data-System-Management/stage_2) and runs it on a cluster of several PCs, with every service replicated across machines. Two distributed designs are deployed, measured under the same load and under node failures, and compared to choose one for the tested workload.
 
-The starting point is the final Stage 2 system (`main` at `b55b6d2`), a set of cooperating microservices (Java 17, Javalin, Gson, MongoDB, ActiveMQ):
+The services are those of the final Stage 2 system (`main` at `b55b6d2`), cooperating microservices (Java 17, Javalin, Gson, MongoDB, ActiveMQ), extended to run on the cluster:
 
 - an **ingestion service** that downloads books and stores them in the datalake,
 - an **indexing service** that extracts their metadata and keeps an inverted index in MongoDB,
 - a **search service** with the HTTP API for the front-end: keyword search with filters and pagination,
 - **events** through an ActiveMQ broker that coordinate the services without a central controller,
-- **validation tests** of the APIs and events, and **benchmarks** of each component and of the whole system.
+- a **gateway** (Nginx with consul-template) that sends each search to an instance that Consul reports ready,
+- an **automation app** that deploys either design from a plan file and runs the benchmarks and failure tests,
+- **validation tests** of the APIs and events, and **benchmarks** of each component and of the whole cluster.
 
 **Group:** Big Data System & Management
 
@@ -25,7 +27,7 @@ The starting point is the final Stage 2 system (`main` at `b55b6d2`), a set of c
 
 ## Table of contents
 
-1. [Stage 3 scope and status](#stage-3-scope-and-status)
+1. [Stage 3 summary](#stage-3-summary)
 2. [Repository layout](#repository-layout)
 3. [Architecture](#architecture)
 4. [Endpoints](#endpoints)
@@ -41,29 +43,43 @@ The starting point is the final Stage 2 system (`main` at `b55b6d2`), a set of c
 
 ---
 
-## Stage 3 scope and status
+## Stage 3 summary
 
-Work in progress. The code is still the Stage 2 system, and the sections after this one describe it.
-
-| Goal | Status |
+| Goal | How it is done |
 |---|---|
-| At least two instances of ingestion, indexing and search, each on a different machine | To do |
-| Any worker able to ingest, index and search, with its role chosen by configuration | To do |
-| Shared storage, so that a worker on any machine can read every book | To do |
-| Automatic discovery of instances and a gateway that routes searches only to ready instances | To do |
-| At least two distributed designs, each with its own deployment configuration | Designs chosen, to do |
-| Comparative benchmark and node-failure tests with data-integrity checks | To do |
+| At least two instances of ingestion, indexing and search, each on a different PC | Every worker runs one instance of each service; the lab run used 4, 3 and 2 workers |
+| Any worker able to ingest, index and search, with its role chosen by configuration | One worker image; the deployment gives each worker its Compose profiles (`devops/<design>/worker-node.yml`) |
+| Shared storage, so that a worker on any PC can read every book | The datalake is an S3 object store on the gateway node (`DATALAKE_BACKEND=s3`) |
+| Discovery of instances and a gateway that routes searches only to ready instances | Every instance registers in Consul, which checks its `/ready`; consul-template rewrites the Nginx upstream with the ready search instances |
+| Two distributed designs, each with its own deployment configuration | `devops/central/` and `devops/replicated/`, chosen by the plan file |
+| Comparative benchmark and node-failure tests with data-integrity checks | `automation suite` runs both designs with the same steps; the results are in the release [`lab-results-2026-12-09`](#lab-results) |
 
 ### Compared designs
 
-The two designs differ in where the inverted index lives, how updates reach the search instances and where queries are computed. They share the same service code and differ in the adapters selected by configuration and in their deployment.
+The two designs differ in where the inverted index lives, how updates reach the search instances and where queries are computed. They share the same service code and differ in the adapters selected by configuration (`INDEX_BACKEND`) and in their deployment.
 
 | Design | Index placement | Update propagation | Query computation |
 |---|---|---|---|
-| **Central index** (`central`) | One MongoDB replica set that every node reads and writes | Indexers write to the primary; the secondaries replicate it | Partly in MongoDB, which the search instances query over the network |
-| **Replicated index** (`replicated`) | A full copy in the memory of every search instance; no MongoDB for the index | Indexers publish each processed book as an event, and every search instance applies it to its own copy; periodic snapshots in shared storage let new or restarted instances catch up | Entirely inside each search instance, on its local copy |
+| **Central index** (`central`) | One MongoDB replica set of three members, on three of the workers, that every instance reads and writes | Indexers write to the primary and the write is acknowledged by a majority; search reads a secondary | Partly in MongoDB, which the search instances query over the network |
+| **Replicated index** (`replicated`) | A full copy in the memory of every search instance; no MongoDB | Indexers publish each processed book as `BookProcessed`, and the broker delivers a copy to every search instance; a restarted instance loads a snapshot of its own PC or asks for a resync from the datalake | Entirely inside each search instance, on its local copy |
 
-Sections still to be added: how to deploy each design on the cluster machines, the experiments and their results, and the link to the demonstration video.
+### Results
+
+Both designs ran the same 17 steps on seven PCs on 9 December 2026: 1 gateway node, 4 workers and 2 load clients with 8 closed-loop users each.
+
+| Measure | Central | Replicated |
+|---|---|---|
+| Search with 4 workers (queries/s) | 1,043–1,110 | 3,964–3,967 |
+| p95 latency (ms) | 20.9–23.9 | 5.1 |
+| Indexing of 2,000 books (books/s) | 1.24 | 18.1 |
+| Freshness | instances up to 10.9 s apart | median 0.2 s, p95 2.3 s |
+| CPU per query/s of load | 6.5–7.3 millicores | 0.7–0.8 millicores |
+| One worker lost: gateway errors | 0 | 0 |
+| Two workers lost: gateway errors | 51 in 2 s | 123 in 2 s |
+| Restarted worker serving again | 32–34 s | 367–402 s |
+| Data loss | none | none |
+
+For the tested workload the replicated index was chosen: it serves more queries with lower latency and less CPU, and indexes faster. Its price is the recovery of a restarted search instance, which has to receive the whole index again before Consul sends it searches.
 
 ---
 
@@ -73,7 +89,8 @@ Sections still to be added: how to deploy each design on the cluster machines, t
 stage_3/
 ├── pom.xml                  Parent Maven project (Java 17) with the benchmark and integration profiles
 ├── Dockerfile               Worker image: every service, the feeder and the load generator, selected with ROLE
-├── docker-compose.yml       MongoDB 8.3.17 and ActiveMQ 6.2.0
+├── docker-compose.yml       Development: MongoDB 8.3.17 (single or replica set), ActiveMQ 6.2.0 and an S3 server
+├── .github/workflows/       Build and test, worker image, gateway and broker images, automation packages
 ├── services/
 │   ├── common/              Shared library: events, datalake, broker client, HTTP server, readiness, tokenizer
 │   ├── ingestion-service/   Downloads books from Project Gutenberg and stores them in the datalake
@@ -84,16 +101,22 @@ stage_3/
 ├── api/                     Contracts: OpenAPI per service, AsyncAPI for the events
 │   └── requests/            Runnable HTTP requests for every endpoint
 ├── devops/                  Automation app, cluster plans, per-node compose files, gateway, broker and books images
+│   ├── automation/          Java app that deploys the cluster and runs the benchmarks from a plan file
+│   ├── central/             Compose files of the central design: gateway node, worker node, replica set
+│   ├── replicated/          Compose files of the replicated design
+│   ├── gateway/             Nginx and consul-template image
+│   ├── plans/               Example plans and suites for 1, 3 and 7 PCs
 │   └── benchmark/
 │       ├── run.sh           Runs the JMH benchmarks: dataset, micro, smoke, drop-db
 │       ├── books.csv        The 2020 benchmark books and their role
 │       ├── queries.txt      Queries of the search load
-│       ├── *.py             Book download, JMH to CSV, run information, task matrix, plots
+│       ├── *.py             Book download, JMH to CSV, run information, task matrix, JMH and cluster plots
 │       ├── cache/           (generated) downloaded books
 │       ├── results/         (generated) CSV results per run
 │       ├── plots/           (generated) PNG plots per run
 │       └── logs/            (generated) logs of the benchmarks
 ├── docker/                  Broker configuration and the worker entrypoint
+├── webapp/                  Search page served by the gateway at /
 └── sample_dataset/          27 Gutenberg books to run everything offline
 ```
 
@@ -120,27 +143,38 @@ The `architecture` packages never import from `infrastructure`: adapters impleme
 The services coordinate by choreography through an ActiveMQ broker: there is no central controller, and no service calls another one over HTTP. Each service reacts to the events it consumes and publishes the next one.
 
 ```
-          BookRequested             BookDownloaded              BookIndexed
-[feeder] ---------------> [ingestion] ---------------> [indexing] ---------->
-   |                           |                        ^  ^   |
-   |                           |                        |  |   |
-   |                           v       reads books      |  |   v
-   |                       datalake --------------------+  | MongoDB
-   |                                                       |   ^
-   +------------- IndexRebuildRequested -------------------+   |
-                                                               |
-                                                           [search]
-                                                               ^
-                                                       front-end (HTTP)
+          BookRequested             BookDownloaded
+[feeder] ---------------> [ingestion] ---------------> [indexing] --- central: writes ----> MongoDB replica set
+   |                           |                        ^  ^  |                                 ^
+   |                           v       reads books      |  |  |                                 | reads
+   |                       datalake (S3) ---------------+  |  |                             [search]
+   |                                                       |  |
+   +------------- IndexRebuildRequested -------------------+  +--- replicated: BookProcessed --> every [search]
 ```
+
+On the cluster, every PC has one of three roles, given by the plan file:
+
+```
+ load clients ---- GET /search ----> gateway node: Nginx + consul-template :80, Consul :8500,
+                                                   ActiveMQ :61616, datalake object store (S3) :7070
+                                                           |
+                       +-----------------------+-----------+-----------+-----------------------+
+                       |                       |                       |                       |
+                   worker 1                worker 2                worker 3                worker N
+          ingestion, indexing, search  (and a MongoDB member on three workers, central design only)
+```
+
+Every instance registers in Consul with its node and instance name, and Consul checks its `/ready`. consul-template writes the search instances that pass the check into the Nginx upstream, so the gateway balances searches round robin over the ready ones and retries a failed connection once on another. Ingestion and indexing need no balancer: their instances compete for the queues of the broker. The lab run used 1 gateway node, 4 workers and 2 load clients, but a plan can list any number of workers and clients.
 
 | Module | Port | Responsibility |
 |---|---|---|
 | `common` | - | Shared code: model, events and broker client, tokenizer, datalake (local time hierarchy or S3), HTTP helpers, configuration |
 | `feeder` | - | Command-line tool that publishes `BookRequested` and `IndexRebuildRequested` |
 | `ingestion-service` | 7001 | Consumes `BookRequested`, downloads the book, stores header and body in the datalake, publishes `BookDownloaded` |
-| `indexing-service` | 7002 | Consumes `BookDownloaded`, extracts metadata, updates the inverted index in MongoDB, publishes `BookIndexed`; consumes `IndexRebuildRequested` |
-| `search-service` | 7003 | Front-end API: keyword search with filters and pagination, read-only over MongoDB |
+| `indexing-service` | 7002 | Consumes `BookDownloaded`, extracts metadata, updates the inverted index in MongoDB (central) or publishes `BookProcessed` (replicated), publishes `BookIndexed`; consumes `IndexRebuildRequested` and `IndexResyncRequested` |
+| `search-service` | 7003 | Front-end API: keyword search with filters and pagination, over MongoDB (central) or over its own copy of the index, kept up to date with `BookProcessed` (replicated) |
+| gateway | 80 | Nginx: the web app, the public endpoints and `/cluster/search`, routed to the ready search instances |
+| `automation` | 7900 (agent) | Deploys, checks and stops the cluster, and runs the benchmarks; see [`devops/README.md`](devops/README.md) |
 | `integration` | - | Validation tests and load tools, built only with the `integration` profile |
 
 How the events flow:
@@ -161,15 +195,16 @@ There are no internal HTTP endpoints: the services talk only through the broker.
 
 ### Front-end
 
-Consumed by the front-end. Contract: [`api/search.yaml`](api/search.yaml).
+Consumed by the front-end, through the gateway on port 80 (each search instance also answers them on 7003). Contract: [`api/search.yaml`](api/search.yaml).
 
 | Method and path | Service | Purpose |
 |---|---|---|
 | `GET /search?q=&author=&language=&year=&offset=&limit=` | search (7003) | Books that contain every term of `q`, with optional filters, ordered by `book_id` |
 | `GET /search/filters` | search (7003) | Languages and years available for the filters |
 | `GET /books/{book_id}` | search (7003) | Metadata of one published book |
+| `GET /cluster/search` | gateway (80) | Health of every search instance, from Consul |
 
-`author` is a case-insensitive partial match, `language` an ISO 639-1 code and `year` an exact year. `limit` goes from 1 to 100 (default 20). Errors return `400 bad_request`, `404 not_found` or `503 service_unavailable` when MongoDB is down.
+`author` is a case-insensitive partial match, `language` an ISO 639-1 code and `year` an exact year. `limit` goes from 1 to 100 (default 20). Errors return `400 bad_request`, `404 not_found` or `503 service_unavailable` when MongoDB is down. The gateway answers `503 service_unavailable` when no search instance is ready.
 
 ### Internal
 
@@ -179,7 +214,7 @@ Consumed by the services, through the broker. Contract: [`api/events.yaml`](api/
 |---|---|---|---|
 | `BookRequested` | feeder | ingestion | `{"book_id": 11, "node": "pc4"}` |
 | `BookDownloaded` | ingestion | indexing | `{"book_id": 11, "path": "20261028/10", "node": "pc1"}`, location of the book in the datalake: a folder relative to `DATALAKE_PATH` with the local backend, a key prefix with s3 |
-| `BookIndexed` | indexing | none yet | `{"book_id": 11, "node": "pc2"}` |
+| `BookIndexed` | indexing | none in the services; the pipeline probe of `integration` | `{"book_id": 11, "node": "pc2"}` |
 | `IndexRebuildRequested` | feeder | indexing | `{"node": "pc4"}` |
 | `BookProcessed` | indexing | every search instance | `{"book_id": 11, "node": "pc2", "metadata": {...}, "terms": [...]}`, replicated design only |
 | `IndexResyncRequested` | search | indexing | `{"node": "pc5", "instance": "pc5-search-1"}`, replicated design only |
@@ -215,12 +250,12 @@ Runnable requests for every endpoint are in [`api/requests/`](api/requests).
 | Maven | Build | 3.9 (the one bundled with IntelliJ IDEA works) |
 | MongoDB | Index and metadata, on `localhost:27017` | 8.3.17 (8.3.11 does not start on Linux kernel 6.19 and newer) |
 | ActiveMQ Classic | Events, on `localhost:61616` | 6.2.0 |
-| Docker Desktop | Optional way to start MongoDB and ActiveMQ | Docker Engine 29.9 |
+| Docker Desktop, or Docker Engine on Linux | Every PC of the cluster; optional for development | Docker Engine 29.4 on the lab PCs |
 | Bash | Scripts (Git Bash on Windows) | - |
 | Python | Benchmarks and plots only | 3.12, with `python -m pip install -r devops/benchmark/requirements.txt` |
 | Internet | Downloading books, unless `BOOK_SOURCE` points to a folder | - |
 
-In Stage 2, everything was tested and measured on Windows 11. The scripts also have the Linux commands, but Linux has not been tested.
+The lab run used seven Windows 11 PCs with Docker Desktop, each with 8 CPUs and 7.7 GB for the Docker VM. The automation app has a Windows and a Linux adapter, so a cluster can mix both systems.
 
 ### MongoDB and ActiveMQ with Docker
 
@@ -280,7 +315,7 @@ Each module produces an executable jar in `services/<module>/target/<module>-1.0
 
 ### On the cluster
 
-The `automation` app deploys either design on the lab PCs, or on one PC, from a plan file. See [`devops/README.md`](devops/README.md).
+The `automation` app deploys either design on any number of PCs, or on one PC, from a plan file. See [`devops/README.md`](devops/README.md).
 
 ### By hand
 
@@ -334,9 +369,13 @@ Settings are read from environment variables or `-D` system properties.
 | `BOOK_SOURCE` | `gutenberg` | ingestion; a folder such as `sample_dataset` reads books offline |
 | `MONGO_URI` | `mongodb://localhost:27017` | indexing, search |
 | `MONGO_DATABASE` | `search_engine` | indexing, search |
-| `INDEX_BACKEND` | `mongo` | indexing: `mongo` writes the central index in MongoDB, `memory` publishes `BookProcessed` for the replicated index instead |
+| `INDEX_BACKEND` | `mongo` | indexing, search: `mongo` is the central index in MongoDB; `memory` is the replicated index, where indexing publishes `BookProcessed` and each search instance keeps its own copy |
 | `RESYNC_GATHER_MS` | 5000 | indexing with `INDEX_BACKEND=memory`: how long to wait after a resync request so that the requests of other search instances are answered by the same resync |
 | `SEARCH_CORS_ORIGIN` | `*` | search |
+| `SNAPSHOT_DIR` | `snapshots` | search with `INDEX_BACKEND=memory`: folder of the snapshots of its copy of the index |
+| `SNAPSHOT_INTERVAL_BOOKS` / `SNAPSHOT_MAX_AGE_MS` | 500 / 30000 | search with `INDEX_BACKEND=memory`: a ready instance writes a snapshot after that many new books, or when the last one is that old |
+| `SNAPSHOT_WAIT_MS` | 60000 | search with `INDEX_BACKEND=memory`: how long a starting instance waits for a snapshot newer than its subscription before it asks for a resync |
+| `SNAPSHOT_CLOCK_MARGIN_MS` | 2000 | search with `INDEX_BACKEND=memory`: how much newer than the subscription a snapshot must be to be used |
 
 With `BOOK_SOURCE=gutenberg`, ingestion downloads from the `gutenberg.pglaf.org` mirror, about one request per second, because Project Gutenberg does not allow automated access to its main site.
 
@@ -347,7 +386,7 @@ There are two ways to process more events in parallel:
 - More workers in one process: `INDEXING_WORKERS=4` runs 4 consumers of the indexing queue.
 - More replicas: extra processes of the same service. Replicas share the queue, so each event is processed by only one of them. With `QUEUE_PREFETCH=1` they share the work evenly.
 
-By hand, start another process with a different port, for example `java -DINDEXING_PORT=7012 -jar services/indexing-service/target/indexing-service-1.0.0.jar`. Search has no load balancer: each replica answers on its own port.
+By hand, start another process with a different port, for example `java -DINDEXING_PORT=7012 -jar services/indexing-service/target/indexing-service-1.0.0.jar`. Started by hand, search has no load balancer: each replica answers on its own port. On the cluster, the gateway balances the searches.
 
 ---
 
@@ -374,7 +413,21 @@ These tests do not run in `mvn clean package`: the `integration` module only exi
 
 ## Benchmarks
 
-The cluster benchmarks (books, load, node failures and integrity) run with `automation`, as explained in [`devops/README.md`](devops/README.md#benchmarks). This section covers the JMH micro-benchmarks of one PC.
+The cluster benchmarks (books, load, node failures and integrity) run with `automation`, as explained in [`devops/README.md`](devops/README.md#benchmarks). This section links their results and covers the JMH micro-benchmarks of one PC.
+
+### Lab results
+
+The results of the run on 9 December 2026, where both designs ran their 17-step suites on seven PCs, are in the release [`lab-results-2026-12-09`](https://github.com/Big-Data-System-Management/stage_3/releases/tag/lab-results-2026-12-09), tagged on the commit they ran with. Its zip holds `results/<run id>/` per run, the logs of every container per PC in `results/logs-central/` and `results/logs-replicated/`, the console output of each suite, the cluster plans and `check.log` with the hardware of every PC.
+
+| Run id (`central-*` or `replicated-*`) | What it measured |
+|---|---|
+| `books` | 2,000 books requested and indexed with four workers |
+| `integrity` | Every requested book present in every search instance |
+| `w4-r1`, `w4-r2`, `w3-r1`, `w3-r2`, `w2-r1`, `w2-r2` | Search load with 4, 3 and 2 workers, two repetitions each |
+| `chaos-pc5`, `chaos-pc4-pc5` | Search load while PC5, or PC4 and PC5, are killed and restarted |
+| `integrity-pc5`, `integrity-pc4-pc5` | Integrity check after each failure |
+
+### JMH micro-benchmarks
 
 The book list is fixed in `devops/benchmark/books.csv` (2020 books). Download them once into `devops/benchmark/cache/`; it takes about 3 hours and can be stopped and resumed:
 
@@ -454,5 +507,7 @@ The source code has no comments by decision of the team. The behaviour is docume
 - **Docker Desktop on Windows.** It adds about 44 ms to every MongoDB message larger than about 2 KB and slows down the confirmations to ActiveMQ, because of the port forwarding between Windows and its virtual machine. It shows in large searches and in the broker throughput. The Stage 2 report compares those results with a MongoDB and ActiveMQ installed natively.
 - **Start-up order.** On a new broker, events published before a service has subscribed once are dropped, because their queue does not exist yet. Start the services before the feeder.
 - **No ranking.** Results are ordered by `book_id`, not by relevance.
-- **No load balancer.** Each search replica answers on its own port, so the client chooses the replica.
+- **Gateway node.** Nginx, Consul, ActiveMQ and the datalake run on one PC, so both designs stop working if that PC fails.
+- **Recovery of the replicated design.** A restarted search instance cannot use its own snapshot, because the books applied after it were already acknowledged. It waits `SNAPSHOT_WAIT_MS` and then receives the whole index again from the datalake; with 2,000 books it served again 367 to 402 s after it went down. Snapshots stay on the volume of each PC.
+- **Not tested.** Failures of MongoDB members or of the gateway node, the loss of three workers, failures during ingestion and indexing, and the load at which each design saturates.
 - **Index rebuild.** The rebuild replaces the index and the metadata collections one after the other, so a search in that instant can combine the new index with the previous metadata.
