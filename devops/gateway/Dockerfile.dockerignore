@@ -1,0 +1,4 @@
+*
+!devops/gateway/gateway.ctmpl
+!devops/gateway/gateway-entrypoint.sh
+!webapp/

@@ -1,0 +1,11 @@
+.git
+.idea
+**/target
+datalake
+devops/benchmark/cache
+devops/benchmark/results
+devops/benchmark/logs
+devops/benchmark/plots
+devops/benchmark/run
+devops/benchmark/tmp
+**/__pycache__

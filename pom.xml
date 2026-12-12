@@ -4,17 +4,17 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>bdsm.stage2</groupId>
-    <artifactId>stage2</artifactId>
+    <groupId>bdsm.stage3</groupId>
+    <artifactId>stage3</artifactId>
     <version>1.0.0</version>
     <packaging>pom</packaging>
 
     <modules>
-        <module>common</module>
-        <module>ingestion-service</module>
-        <module>indexing-service</module>
-        <module>search-service</module>
-        <module>feeder</module>
+        <module>services/common</module>
+        <module>services/ingestion-service</module>
+        <module>services/indexing-service</module>
+        <module>services/search-service</module>
+        <module>services/feeder</module>
     </modules>
 
     <properties>
@@ -27,13 +27,21 @@
         <activemq.version>6.2.0</activemq.version>
         <junit.version>5.11.4</junit.version>
         <jmh.version>1.37</jmh.version>
+        <awssdk.version>2.59.0</awssdk.version>
         <benchmark.jar.phase>none</benchmark.jar.phase>
     </properties>
 
     <dependencyManagement>
         <dependencies>
             <dependency>
-                <groupId>bdsm.stage2</groupId>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${awssdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>bdsm.stage3</groupId>
                 <artifactId>common</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -170,7 +178,7 @@
                             </goals>
                             <configuration>
                                 <descriptors>
-                                    <descriptor>${maven.multiModuleProjectDirectory}/benchmark/jmh-assembly.xml</descriptor>
+                                    <descriptor>${maven.multiModuleProjectDirectory}/devops/benchmark/jmh-assembly.xml</descriptor>
                                 </descriptors>
                                 <archive>
                                     <manifest>
@@ -195,7 +203,7 @@
         <profile>
             <id>integration</id>
             <modules>
-                <module>integration</module>
+                <module>services/integration</module>
             </modules>
         </profile>
     </profiles>

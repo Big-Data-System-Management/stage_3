@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>bdsm.stage3</groupId>
+    <artifactId>automation</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+
+    <properties>
+        <maven.compiler.release>17</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <gson.version>2.11.0</gson.version>
+        <junit.version>5.11.4</junit.version>
+        <distribution.modules>java.base,java.compiler,java.net.http,java.sql,jdk.httpserver</distribution.modules>
+        <distribution.skip>false</distribution.skip>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+            <version>${gson.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>automation</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.2</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.6.0</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>shade</goal>
+                        </goals>
+                        <configuration>
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>bdsm.automation.App</mainClass>
+                                </transformer>
+                            </transformers>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>distribution</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${distribution.skip}</skip>
+                            <target>
+                                <property name="target" value="${project.build.directory}"/>
+                                <property name="jdk" value="${java.home}/bin"/>
+                                <delete dir="${target}/runtime"/>
+                                <delete dir="${target}/app-input"/>
+                                <attrib readonly="false">
+                                    <fileset dir="${target}" includes="distribution/**" erroronmissingdir="false"/>
+                                </attrib>
+                                <delete dir="${target}/distribution"/>
+                                <copy file="${target}/${project.build.finalName}.jar" todir="${target}/app-input"/>
+                                <exec executable="${jdk}/jlink" failonerror="true">
+                                    <arg line="--add-modules ${distribution.modules} --strip-java-debug-attributes --no-header-files --no-man-pages"/>
+                                    <arg value="--output"/>
+                                    <arg value="${target}/runtime"/>
+                                </exec>
+                                <exec executable="${jdk}/jpackage" osfamily="windows" failonerror="true">
+                                    <arg line="--type app-image --name automation --main-jar automation.jar --main-class bdsm.automation.App --win-console"/>
+                                    <arg value="--input"/>
+                                    <arg value="${target}/app-input"/>
+                                    <arg value="--runtime-image"/>
+                                    <arg value="${target}/runtime"/>
+                                    <arg value="--dest"/>
+                                    <arg value="${target}/distribution"/>
+                                </exec>
+                                <exec executable="${jdk}/jpackage" osfamily="unix" failonerror="true">
+                                    <arg line="--type app-image --name automation --main-jar automation.jar --main-class bdsm.automation.App"/>
+                                    <arg value="--input"/>
+                                    <arg value="${target}/app-input"/>
+                                    <arg value="--runtime-image"/>
+                                    <arg value="${target}/runtime"/>
+                                    <arg value="--dest"/>
+                                    <arg value="${target}/distribution"/>
+                                </exec>
+                                <attrib readonly="false">
+                                    <fileset dir="${target}" includes="distribution/**"/>
+                                </attrib>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

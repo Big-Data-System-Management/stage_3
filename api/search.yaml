@@ -15,6 +15,8 @@ info:
 
     CORS: every response carries `Access-Control-Allow-Origin` (setting `SEARCH_CORS_ORIGIN`,
     default `*`), and `OPTIONS` preflight requests are answered with `204 No Content`.
+
+    Every response carries the X-Node header with the NODE_ID of the machine that answered.
 servers:
   - url: http://localhost:7003
 tags:
@@ -150,10 +152,37 @@ paths:
       responses:
         '200':
           description: Service is running
+          headers:
+            X-Node: {$ref: '#/components/headers/XNode'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Status'}
               example: {service: search-service, status: running}
+  /ready:
+    get:
+      tags: [operational]
+      summary: Readiness check
+      description: >-
+        200 when the instance can serve requests, 503 otherwise, with the reason of the first check that failed.
+        It checks that with INDEX_BACKEND=mongo, MongoDB answers a count of the published books, which is returned in books; with INDEX_BACKEND=memory, the broker connection is up and the local copy of the index finished loading the snapshot or the resync and caught up with the queue; books and last_book describe that copy. Each check has READY_CHECK_TIMEOUT_MS (default 1500 ms) to answer;
+        a check that takes longer counts as failed. Consul, the gateway and the lab scripts poll it every few seconds.
+      responses:
+        '200':
+          description: The instance is ready
+          headers:
+            X-Node: {$ref: '#/components/headers/XNode'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Readiness'}
+              example: {node: pc5, role: search, ready: true, reason: ready, books: 2020, last_book: 1524}
+        '503':
+          description: The instance is not ready yet, or lost a dependency
+          headers:
+            X-Node: {$ref: '#/components/headers/XNode'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Readiness'}
+              example: {node: pc5, role: search, ready: false, reason: catching up with the queue, books: 1800, last_book: 1400}
 components:
   schemas:
     BookMetadata:
@@ -187,6 +216,16 @@ components:
       properties:
         languages: {type: array, items: {type: string}}
         years: {type: array, items: {type: integer}}
+    Readiness:
+      type: object
+      required: [node, role, ready, reason]
+      properties:
+        node: {type: string, description: NODE_ID of the machine}
+        role: {type: string, description: 'ROLE setting, or the service name without -service', example: search}
+        ready: {type: boolean}
+        reason: {type: string, description: 'ready, or why the instance is not ready', example: broker not connected}
+        books: {type: integer, description: 'Search only: published books (central) or books in the local copy (replicated)'}
+        last_book: {type: integer, description: 'Search only, replicated design: last book applied to the local copy'}
     Status:
       type: object
       properties:
@@ -205,3 +244,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ApiError'}
           example: {error: service_unavailable, message: Search storage is temporarily unavailable}
+  headers:
+    XNode:
+      description: NODE_ID of the machine that answered; every response carries it
+      schema: {type: string, example: pc1}

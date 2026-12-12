@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Book Search</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+    <h1>Book Search</h1>
+    <p class="subtitle">Stage 3 distributed search engine</p>
+</header>
+
+<main class="layout">
+    <section class="search-column">
+        <form id="search-form" class="card search-form" autocomplete="off">
+            <div class="query-row">
+                <input id="q" name="q" type="search" placeholder="Search words, for example: whale" required>
+                <button type="submit">Search</button>
+            </div>
+            <div class="filters">
+                <label>Author
+                    <input id="author" name="author" type="text" placeholder="Any author">
+                </label>
+                <label>Language
+                    <select id="language" name="language">
+                        <option value="">Any language</option>
+                    </select>
+                </label>
+                <label>Year
+                    <select id="year" name="year">
+                        <option value="">Any year</option>
+                    </select>
+                </label>
+            </div>
+        </form>
+
+        <div id="message" class="message" hidden></div>
+
+        <section id="book-card" class="card book" hidden>
+            <div class="results-header">
+                <h2>Book</h2>
+                <button id="close-book" type="button" class="secondary small">Close</button>
+            </div>
+            <dl id="book" class="book-fields"></dl>
+            <p id="book-meta" class="meta"></p>
+        </section>
+
+        <section id="results-card" class="card" hidden>
+            <div class="results-header">
+                <h2 id="results-title">Results</h2>
+                <span id="results-meta" class="meta"></span>
+            </div>
+            <ol id="results" class="results"></ol>
+            <div class="pager">
+                <button id="previous" type="button" class="secondary">Previous</button>
+                <span id="page-info" class="meta"></span>
+                <button id="next" type="button" class="secondary">Next</button>
+            </div>
+        </section>
+    </section>
+
+    <aside class="cluster-column">
+        <section class="card">
+            <div class="results-header">
+                <h2>Search instances</h2>
+                <span id="cluster-updated" class="meta"></span>
+            </div>
+            <p id="cluster-message" class="meta" hidden></p>
+            <ul id="instances" class="instances"></ul>
+        </section>
+
+        <section class="card">
+            <div class="results-header">
+                <h2>Load balancing</h2>
+                <button id="burst" type="button" class="secondary small">Send 20 searches</button>
+            </div>
+            <ul id="distribution" class="distribution"></ul>
+            <h3>Last requests</h3>
+            <table class="requests">
+                <thead>
+                <tr><th>Time</th><th>Request</th><th>Node</th><th>Status</th><th>ms</th></tr>
+                </thead>
+                <tbody id="requests"></tbody>
+            </table>
+        </section>
+    </aside>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
