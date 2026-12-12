@@ -259,6 +259,35 @@ Runnable requests for every endpoint are in [`api/requests/`](api/requests).
 
 The lab run used seven Windows 11 PCs with Docker Desktop, each with 8 CPUs and 7.7 GB for the Docker VM. The automation app has a Windows and a Linux adapter, so a cluster can mix both systems.
 
+### Cluster components
+
+On the cluster, every component runs in a container, so a PC only needs Docker and the `automation` package. The images of the project are public in `ghcr.io/big-data-system-management` and `deploy` pulls them.
+
+| Component | Image | Version |
+|---|---|---|
+| Ingestion, indexing, search, feeder, load generator | `stage3-worker`, on `eclipse-temurin:17-jre` | Java 17, built with Maven 3.9.9 |
+| Nginx | `stage3-gateway`, on `nginx:1.30.8-alpine` | 1.30.8 |
+| consul-template | `stage3-gateway`, from `hashicorp/consul-template:0.42.1` | 0.42.1 |
+| Consul | `hashicorp/consul:2.0.4` | 2.0.4 |
+| ActiveMQ Classic | `stage3-broker`, on `apache/activemq-classic:6.2.0` | 6.2.0 |
+| MongoDB (central design) | `mongo:8.3.17` | 8.3.17 |
+| Datalake (S3 object store) | `versity/versitygw:v1.11.0` | 1.11.0 |
+| Books of the benchmarks | `stage3-books` | 2,020 books |
+| Docker Engine and Compose | installed on every PC | 29.4 and 5.1.3 in the lab run |
+
+### Tool configuration
+
+| Tool | Configuration | What it sets |
+|---|---|---|
+| Nginx | [`devops/gateway/gateway.ctmpl`](devops/gateway/gateway.ctmpl) | Upstream of the ready search instances with `max_fails=0`, round robin, 1 s to connect, 30 s to answer, one retry on another instance, `503` when no instance is ready, a request id and the backend of every request in the log |
+| consul-template | [`devops/gateway/gateway-entrypoint.sh`](devops/gateway/gateway-entrypoint.sh) | Renders `gateway.ctmpl` with the passing search instances and reloads Nginx when they change |
+| Consul | `consul` in [`devops/central/gateway-node.yml`](devops/central/gateway-node.yml) and [`docker/entrypoint.sh`](docker/entrypoint.sh) | One server on the gateway node; every instance registers itself with an HTTP check every 2 s, timeout 1 s, on `/ready` for search when the plan sets `search.check.path=/ready`, and is removed after 1 min critical |
+| ActiveMQ | [`docker/activemq/activemq.xml`](docker/activemq/activemq.xml) | Redelivery plugin: 5 redeliveries, then `ActiveMQ.DLQ` |
+| MongoDB | `mongo` and `replica-set-init` in [`devops/central/worker-node.yml`](devops/central/worker-node.yml), [`devops/central/replica-set-init.js`](devops/central/replica-set-init.js) | Replica set `rs0` with one member on each PC listed in `mongo` of the plan, and its WiredTiger cache (`mongo.cache.gb`) |
+| Datalake | `storage` in [`devops/central/gateway-node.yml`](devops/central/gateway-node.yml) | S3 server on the gateway node, bucket `datalake` |
+| Services | [`devops/central/worker-node.yml`](devops/central/worker-node.yml), [`devops/replicated/worker-node.yml`](devops/replicated/worker-node.yml) | The environment of each service in each design; the variables are in [Configuration](#configuration) |
+| Cluster | [`devops/plans/`](devops/plans) | The plan of each design: gateway, workers, MongoDB members, clients and memory |
+
 ### MongoDB and ActiveMQ with Docker
 
 With [Docker Desktop](https://www.docker.com/products/docker-desktop/) running, from the project folder:
@@ -317,7 +346,29 @@ Each module produces an executable jar in `services/<module>/target/<module>-1.0
 
 ### On the cluster
 
-The `automation` app deploys either design on any number of PCs, or on one PC, from a plan file. See [`devops/README.md`](devops/README.md).
+The `automation` app deploys either design on any number of PCs, or on one PC, from a plan file. These are the steps used in the lab run; [`devops/README.md`](devops/README.md) explains every command and option.
+
+1. On every PC: Docker running, the repository folder and the `automation` package of its system, from the release [`automation-latest`](https://github.com/Big-Data-System-Management/stage_3/releases/tag/automation-latest). From the repository folder, start the agent:
+   ```
+   automation agent --token stage3
+   ```
+2. On the gateway PC, write the plans and suites of both designs from the addresses of the PCs, gateway first (`make-plans.sh` on Linux), and check every PC:
+   ```
+   devops\plans\make-plans.cmd 10.22.146.120 10.22.146.119 10.22.146.117 10.22.146.124 10.22.146.123 10.22.146.125 10.22.146.122
+   automation check --plan central.properties
+   ```
+3. Run the suite of the central design, which deploys it and runs its 17 steps (books, integrity, scaling with 4, 3 and 2 workers, failures and logs), then stop it, removing its data:
+   ```
+   automation suite --plan central.properties --steps central.steps
+   automation stop --plan central.properties --remove-data
+   ```
+4. The same with the replicated design:
+   ```
+   automation suite --plan replicated.properties --steps replicated.steps
+   automation stop --plan replicated.properties --remove-data
+   ```
+
+Results go to `results/<run id>` and logs to `results/logs-<design>` on the gateway PC.
 
 ### By hand
 
@@ -421,13 +472,28 @@ The cluster benchmarks (books, load, node failures and integrity) run with `auto
 
 The results of the run on 9 December 2026, where both designs ran their 17-step suites on seven PCs, are in the release [`lab-results-2026-12-09`](https://github.com/Big-Data-System-Management/stage_3/releases/tag/lab-results-2026-12-09), tagged on the commit they ran with. Its zip holds `results/<run id>/` per run, the logs of every container per PC in `results/logs-central/` and `results/logs-replicated/`, the console output of each suite, the cluster plans and `check.log` with the hardware of every PC.
 
-| Run id (`central-*` or `replicated-*`) | What it measured |
+| Run id (`central-*` or `replicated-*`) | What it measured | In the report |
+|---|---|---|
+| `books` | 2,000 books requested and indexed with four workers | Table 9, Figure 3, freshness |
+| `integrity` | Every requested book present in every search instance | Table 8 |
+| `w4-r1`, `w4-r2`, `w3-r1`, `w3-r2`, `w2-r1`, `w2-r2` | Search load with 4, 3 and 2 workers, two repetitions each | Tables 5, 10 and 11, Figures 4 to 6 |
+| `chaos-pc5`, `chaos-pc4-pc5` | Search load while PC5, or PC4 and PC5, are killed and restarted | Tables 13 and 14, Figures 7 to 11 |
+| `integrity-pc5`, `integrity-pc4-pc5` | Integrity check after each failure | Table 8 |
+| `logs-central`, `logs-replicated` | Log of every container of every PC, and the Consul catalog | Tables 5, 11 and 13, Figures 6 to 11 |
+
+### Expected query results
+
+With the first 2,000 books of `stage3-books` (`automation books --count 2000`), every search instance gave these totals in both designs, before and after the failures; `automation integrity` checks that all instances have every book and give the same totals:
+
+| Query | Books |
 |---|---|
-| `books` | 2,000 books requested and indexed with four workers |
-| `integrity` | Every requested book present in every search instance |
-| `w4-r1`, `w4-r2`, `w3-r1`, `w3-r2`, `w2-r1`, `w2-r2` | Search load with 4, 3 and 2 workers, two repetitions each |
-| `chaos-pc5`, `chaos-pc4-pc5` | Search load while PC5, or PC4 and PC5, are killed and restarted |
-| `integrity-pc5`, `integrity-pc4-pc5` | Integrity check after each failure |
+| `whale` | 220 |
+| `love war` | 1,110 |
+| `independence` | 586 |
+| `science` | 956 |
+| `king queen` | 841 |
+
+The validation tests check the exact books returned for `sample_dataset`.
 
 ### JMH micro-benchmarks
 
@@ -495,6 +561,8 @@ It writes `tasks_by_node.csv`, with the count of each result, the total and the 
 
 - `pg1.txt` to `pg15.txt`, and 12 recent books with a publication year: 70000, 70500, 71000, 71250, 72500, 73500, 73666, 73750, 74750, 75000, 75500 and 75888
 - 23 in English, 2 in Spanish, 1 in Finnish and 1 in German
+
+The cluster benchmarks use the 2,020 books of [`devops/benchmark/books.csv`](devops/benchmark/books.csv), the list of the Stage 2 benchmarks. They are packed in the public image `stage3-books`, which the deployment pulls, so the benchmarks need no access to Project Gutenberg. To build it again, download the books with `bash devops/benchmark/run.sh dataset` and follow [`devops/README.md`](devops/README.md#images).
 
 ---
 
