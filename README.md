@@ -14,6 +14,8 @@ The services are those of the final Stage 2 system (`main` at `b55b6d2`), cooper
 - an **automation app** that deploys either design from a plan file and runs the benchmarks and failure tests,
 - **validation tests** of the APIs and events, and **benchmarks** of each component and of the whole cluster.
 
+**Demonstration video:** [[Stage 3] Search Engine Project – Big Data System & Management (ULPGC)](https://youtu.be/qP-U7Bz62eQ)
+
 **Group:** Big Data System & Management
 
 **Members:**
